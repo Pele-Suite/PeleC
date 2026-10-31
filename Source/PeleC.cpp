@@ -426,10 +426,25 @@ PeleC::read_params()
         amrex::Print() << "    Transverse terms ON, beta = " << bc_nscbc_beta
                        << " (1 = off, 0 = full).\n";
       }
-      amrex::Print()
-        << "    No reaction-source correction: place outflows away from "
-           "flames,\n"
-        << "    shear layers and composition fronts. See Source/NSCBC.H.\n";
+      if (bc_nscbc_beta_s >= 1.0) {
+        amrex::Print()
+          << "    No reaction-source correction (beta_s = 1): place outflows "
+             "away from\n"
+          << "    flames, shear layers and composition fronts. See "
+             "Source/NSCBC.H.\n";
+      } else {
+        amrex::Print() << "    Reaction-source correction ON, beta_s = "
+                       << bc_nscbc_beta_s << " (1 = off).\n";
+      }
+      if (
+        bc_nscbc_extrap_temperature || bc_nscbc_extrap_material ||
+        bc_nscbc_backflow_material) {
+        amrex::Print() << "    outflow closures: extrap_temperature = "
+                       << bc_nscbc_extrap_temperature
+                       << ",  extrap_material = " << bc_nscbc_extrap_material
+                       << ",  backflow_material = "
+                       << bc_nscbc_backflow_material << "\n";
+      }
       if (bc_nscbc_pin_farfield) {
         amrex::Print()
           << "    incoming acoustic PINNED to the far field; bc_nscbc_sigma "
