@@ -37,7 +37,24 @@ env:
   LOGGED_MAKE: ${{github.workspace}}/Submodules/PelePhysics/.github/scripts/logged_make.sh
 
 jobs:
+  # Whether this run changes anything but docs: PelePhysics' Detect-Changes,
+  # with its shared list of docs files, as in PelePhysics' own CI. The ref
+  # is the PelePhysics submodule's commit.
+  # Docs-only changes skip the builds: every job but codespell needs
+  # Formatting.
+  Detect-Changes:
+    # A called workflow can only narrow the caller's token permissions, so
+    # grant here what its filter job needs.
+    permissions:
+      contents: read
+      pull-requests: read
+    # The fork until PelePhysics#740 merges: Actions cannot load a workflow
+    # at a commit that only a fork's branch has.
+    uses: ThomasHowarth/PelePhysics/.github/workflows/detect-changes.yml@98df94773b1a623d91aa098b25a21a43acc83416
+
   Formatting:
+    needs: Detect-Changes
+    if: needs['Detect-Changes'].outputs['has-source-changes'] == 'true'
     runs-on: ubuntu-latest
     steps:
     - name: Clone
@@ -682,7 +699,6 @@ jobs:
         with:
           sarif_file: sarif-results/cpp.sarif
   Lint-codespell:
-    needs: Formatting
     runs-on: ubuntu-latest
     steps:
       - name: Clone
@@ -691,3 +707,17 @@ jobs:
       # PelePhysics' CI.
       - name: Run codespell
         run: pipx run codespell
+
+  # The one check for branch protection to require. A job skipped by its own
+  # `if:` (docs-only changes) does not expand its matrix, so its per-entry
+  # checks never report and a PR requiring them waits forever; skipped jobs
+  # pass here. It also fails when Detect-Changes fails, which would otherwise
+  # skip every build. As PelePhysics' CI-Status.
+  CI-Status:
+    needs: [Detect-Changes, Formatting, CPU-GNUmake, CPU-CMake, CPU-CMake-SINGLE, GPU-Nvidia, GPU-AMD, GPU-Intel, Lint-clang-tidy, Lint-codeql, Lint-codespell]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the job results
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
