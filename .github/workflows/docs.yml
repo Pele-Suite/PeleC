@@ -30,11 +30,12 @@ jobs:
           pip install sphinx sphinx_rtd_theme
       - name: Configure
         run: cmake -B${{runner.workspace}}/build-docs ${{github.workspace}}/Docs
+      # Annotates Sphinx's warnings on the .rst files.
+      - uses: ammaraskar/sphinx-problem-matcher@d521df655a8af22fcc69e4f4af8b1f25699ee754 # v1.0
       # Sphinx runs with -W --keep-going, so warnings fail the build.
       - name: Build
         working-directory: ${{runner.workspace}}/build-docs
         run: |
-          echo "::add-matcher::${{github.workspace}}/.github/problem-matchers/sphinx.json"
           cmake --build .
           touch sphinx/html/.nojekyll
       - name: Deploy

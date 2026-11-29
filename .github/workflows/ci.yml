@@ -27,6 +27,15 @@ defaults:
 # the 10 GB limit. setup-ccache also pins SUNDIALS' configure time, which
 # would otherwise change every file's cache keys on every run.
 
+env:
+  # PelePhysics' warning count, shared with PelePhysics' and PeleLMeX's CI: the
+  # compiler diagnostics in a log, outside the submodules and ThirdParty.
+  COUNT_WARNINGS: ${{github.workspace}}/Submodules/PelePhysics/.github/scripts/count_warnings.sh
+  # PelePhysics' make wrapper: copies make's output to BUILD_LOG, with
+  # repository-relative paths for the sources a case names without a
+  # directory, so that the count and the annotations see the right file.
+  LOGGED_MAKE: ${{github.workspace}}/Submodules/PelePhysics/.github/scripts/logged_make.sh
+
 jobs:
   Formatting:
     runs-on: ubuntu-latest
@@ -45,8 +54,9 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}
-      # What the warning reports leave out, on top of count_warnings.sh's own.
-      WARNINGS_EXCLUDE: GNUmakefile|ThirdParty
+      # LOGGED_MAKE's log, relative: each build's report reads the one in
+      # its working directory.
+      BUILD_LOG: build-output.txt
     steps:
       - name: Clone
         uses: actions/checkout@v6
@@ -77,7 +87,7 @@ jobs:
         working-directory: ./Exec/RegTests/PMF
         run: |
           ccache -z
-          make -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE USE_LCT_TRANSPORT=TRUE 2>&1 | tee -a build-output.txt
+          ${LOGGED_MAKE} -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE USE_LCT_TRANSPORT=TRUE
           ccache -s
       - name: PMF debug test
         working-directory: ./Exec/RegTests/PMF
@@ -87,67 +97,67 @@ jobs:
         run: ./PeleC3d.gnu.DEBUG.ex pmf-lidryer-multicomp.inp max_step=2 amr.plot_files_output=0 amr.checkpoint_files_output=0
       - name: PMF debug report
         working-directory: ./Exec/RegTests/PMF
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh build-output.txt "${WARNINGS_EXCLUDE}"
+        run: ${COUNT_WARNINGS} build-output.txt
       - name: EB debug build
         working-directory: ./Exec/RegTests/EB-C10
         run: |
           ccache -z
-          make -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE 2>&1 | tee -a build-output.txt
+          ${LOGGED_MAKE} -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE
           ccache -s
       - name: EB debug test
         working-directory: ./Exec/RegTests/EB-C10
         run: ./PeleC3d.gnu.DEBUG.ex eb-c10.inp max_step=2 amr.plot_files_output=0 amr.checkpoint_files_output=0
       - name: EB debug report
         working-directory: ./Exec/RegTests/EB-C10
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh build-output.txt "${WARNINGS_EXCLUDE}"
+        run: ${COUNT_WARNINGS} build-output.txt
       - name: EB OMP debug build
         working-directory: ./Exec/RegTests/EB-C10
         run: |
           ccache -z
-          make -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE USE_OMP=TRUE 2>&1 | tee -a build-output.txt
+          ${LOGGED_MAKE} -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE USE_OMP=TRUE
           ccache -s
       - name: EB OMP debug test
         working-directory: ./Exec/RegTests/EB-C10
         run: ./PeleC3d.gnu.DEBUG.OMP.ex eb-c10.inp max_step=2 amr.plot_files_output=0 amr.checkpoint_files_output=0
       - name: EB OMP debug report
         working-directory: ./Exec/RegTests/EB-C10
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh build-output.txt "${WARNINGS_EXCLUDE}"
+        run: ${COUNT_WARNINGS} build-output.txt
       - name: TG debug single precision build
         working-directory: ./Exec/RegTests/TG
         run: |
           ccache -z
-          make -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=llvm USE_MPI=FALSE DEBUG=TRUE PRECISION=FLOAT 2>&1 | tee -a build-output.txt
+          ${LOGGED_MAKE} -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=llvm USE_MPI=FALSE DEBUG=TRUE PRECISION=FLOAT
           ccache -s
       - name: TG debug single precision test
         working-directory: ./Exec/RegTests/TG
         run: ./PeleC3d.llvm.FLOAT.DEBUG.ex tg-2.inp max_step=2 amr.plot_files_output=0 amr.checkpoint_files_output=0
       - name: TG debug single precision report
         working-directory: ./Exec/RegTests/TG
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh build-output.txt "${WARNINGS_EXCLUDE}"
+        run: ${COUNT_WARNINGS} build-output.txt
       - name: Soot debug build
         working-directory: ./Exec/RegTests/Soot-Flame
         run: |
           ccache -z
-          make -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE 2>&1 | tee -a build-output.txt
+          ${LOGGED_MAKE} -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE
           ccache -s
       - name: Soot debug report
         working-directory: ./Exec/RegTests/Soot-Flame
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh build-output.txt "${WARNINGS_EXCLUDE}"
+        run: ${COUNT_WARNINGS} build-output.txt
       - name: Spray debug build
         working-directory: ./Exec/RegTests/Spray-Conv
         run: |
           ccache -z
-          make -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE 2>&1 | tee -a build-output.txt
+          ${LOGGED_MAKE} -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE DEBUG=TRUE
           ccache -s
       - name: Spray debug report
         working-directory: ./Exec/RegTests/Spray-Conv
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh build-output.txt "${WARNINGS_EXCLUDE}"
+        run: ${COUNT_WARNINGS} build-output.txt
 
       - name: TurbInflowGenerator build
         working-directory: ./Submodules/PelePhysics/Support/TurbInflowGenerator
         run: |
           ccache -z
-          make -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE 2>&1 | tee -a build-output.txt
+          ${LOGGED_MAKE} -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE
           ccache -s
       - name: TurbInflowGenerator set up
         # Only the TurbInflow run below uses its output.
@@ -158,12 +168,12 @@ jobs:
           mv hit_ic_4_128.dat PeleTurb3d.gnu.ex ${{github.workspace}}/Exec/RegTests/EB-ConvergingNozzle
       - name: TurbInflowGenerator report
         working-directory: ./Submodules/PelePhysics/Support/TurbInflowGenerator
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh build-output.txt "${WARNINGS_EXCLUDE}"
+        run: ${COUNT_WARNINGS} build-output.txt
       - name: EB-ConvergingNozzle TurbInflow build
         working-directory: ./Exec/RegTests/EB-ConvergingNozzle
         run: |
           ccache -z
-          make -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE 2>&1 | tee -a build-output.txt
+          ${LOGGED_MAKE} -j ${{env.NPROCS}} KEEP_BUILDINFO_CPP=TRUE USE_CCACHE=TRUE COMP=gnu USE_MPI=FALSE
           ccache -s
       - name: EB-ConvergingNozzle TurbInflow run
         working-directory: ./Exec/RegTests/EB-ConvergingNozzle
@@ -177,7 +187,7 @@ jobs:
           ./PeleC3d.gnu.ex turb_inflow_base.inp FILE=run_with_inflow.inp
       - name: EB-ConvergingNozzle TurbInflow debug report
         working-directory: ./Exec/RegTests/EB-ConvergingNozzle
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh build-output.txt "${WARNINGS_EXCLUDE}"
+        run: ${COUNT_WARNINGS} build-output.txt
       # Trims the cache to what this run used and saves it, on development
       # only and only after a successful job. Reused (*save_ccache) by the
       # other build jobs. The condition is save-ccache's own, checked here
@@ -272,6 +282,10 @@ jobs:
           make install
       - name: Configure
         run: |
+          # CMake File API query, for Build's ctest_targets.py.
+          QUERY=${{runner.workspace}}/build/.cmake/api/v1/query
+          mkdir -p ${QUERY}
+          touch ${QUERY}/codemodel-v2
           cmake -B${{runner.workspace}}/build \
           -DCMAKE_INSTALL_PREFIX:PATH=${{runner.workspace}}/install \
           -DCMAKE_BUILD_TYPE:STRING=${{matrix.build_type}} \
@@ -289,8 +303,17 @@ jobs:
       - name: Build
         run: |
           ccache -z
-          cmake --build ${{runner.workspace}}/build \
-            --parallel ${{env.NPROCS}} 2>&1 | tee -a ${{runner.workspace}}/build-output.txt
+          # Debug runs one test (CTEST_ARGS): build just the executables it
+          # runs, as the reference build does. Release builds everything.
+          BUILD_DIR=${{runner.workspace}}/build
+          TARGETS=""
+          if [ "${{matrix.build_type}}" = Debug ]; then
+            TARGETS=$(python3 ${{github.workspace}}/Submodules/PelePhysics/.github/scripts/ctest_targets.py ${BUILD_DIR} ${CTEST_ARGS}) \
+              || { echo "::warning::could not list the test targets, building all"; TARGETS=""; }
+          fi
+          echo "Building: ${TARGETS:-all targets}"
+          cmake --build ${BUILD_DIR} --parallel ${{env.NPROCS}} ${TARGETS:+--target ${TARGETS}} \
+            2>&1 | tee -a ${{runner.workspace}}/build-output.txt
           ccache -s
       - name: Test
         working-directory: ${{runner.workspace}}/build
@@ -300,9 +323,10 @@ jobs:
         run: |
           # Development is checked out over this work tree, so the reference
           # build sits next to it exactly as development's own build does and,
-          # with CCACHE_BASEDIR, hits development's cache entries. Keep the
-          # target helper, which development may not have.
-          cp ${{github.workspace}}/.github/scripts/ctest_targets.py ${{runner.temp}}/
+          # with CCACHE_BASEDIR, hits development's cache entries. Keep
+          # PelePhysics' target helper, which development's submodule may not
+          # have.
+          cp ${{github.workspace}}/Submodules/PelePhysics/.github/scripts/ctest_targets.py ${{runner.temp}}/
           git fetch --depth=1 https://github.com/Pele-Suite/PeleC.git development
           git checkout FETCH_HEAD
           git submodule update --recursive --depth=1
@@ -350,7 +374,7 @@ jobs:
       # its cache (as in PelePhysics' CI), and also after a failed build.
       - name: Report
         if: ${{ !cancelled() }}
-        run: .github/scripts/count_warnings.sh ${{runner.workspace}}/build-output.txt
+        run: ${COUNT_WARNINGS} ${{runner.workspace}}/build-output.txt
 
   CPU-CMake-SINGLE:
     needs: Formatting
@@ -400,7 +424,7 @@ jobs:
       # its cache (as in PelePhysics' CI), and also after a failed build.
       - name: Report
         if: ${{ !cancelled() }}
-        run: .github/scripts/count_warnings.sh ${{runner.workspace}}/build-output.txt
+        run: ${COUNT_WARNINGS} ${{runner.workspace}}/build-output.txt
 
   GPU-Nvidia:
     name: GPU-CUDA
@@ -577,7 +601,7 @@ jobs:
       - name: Short report
         if: ${{ !cancelled() }}
         working-directory: ${{runner.workspace}}/build-clang-tidy
-        run: ${{github.workspace}}/.github/scripts/count_warnings.sh clang-tidy-full-report.txt
+        run: ${COUNT_WARNINGS} clang-tidy-full-report.txt
   Lint-codeql:
     needs: Formatting
     runs-on: ubuntu-24.04
