@@ -2,8 +2,10 @@ name: CleanUpCache
 
 # After a PeleC-CI run on development, PelePhysics' CleanUpCache keeps the
 # newest ccache of each job and deletes the older ones. Only development
-# saves caches, so PR runs leave nothing to clean up. The ref is the
-# PelePhysics submodule's commit.
+# saves caches, so PR runs leave nothing to clean up. Not the MASA install:
+# after a MetaPhysicL, MASA or toolchain change, KeepMASA keeps the old masa-
+# cache alive, so delete it by hand (gh cache list --key masa-, gh cache
+# delete). The ref is the PelePhysics submodule's commit.
 on:
   workflow_run:
     workflows: [PeleC-CI]

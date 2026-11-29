@@ -231,6 +231,10 @@ jobs:
       DO_REF_COMPARE: ${{matrix.reference_comparison == 'ON' && github.ref != 'refs/heads/development'}}
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}-${{matrix.os}}-${{matrix.dim}}-${{matrix.build_type}}
       CTEST_ARGS: ${{matrix.ctest_args}}
+      # MetaPhysicL and MASA at fixed commits, which key their cached
+      # install (Restore MASA).
+      METAPHYSICL_COMMIT: cd1e57da8d7ede6121fa381d59ab47fa9b153d7f
+      MASA_COMMIT: 9c31838b49501d7925b60006b59b8a39c3ea4a73
     steps:
       - name: Clone
         uses: actions/checkout@v6
@@ -247,6 +251,10 @@ jobs:
       - name: Setup
         run: |
           echo "NPROCS=${{matrix.procs}}" >> $GITHUB_ENV
+          # The Restore/Save MASA path, expanded for the builds. No commits in
+          # it (the cache key has them), so keep-caches.yml can restore it
+          # without parsing the key.
+          echo "MASA_INSTALL=${HOME}/.cache/masa-install" >> $GITHUB_ENV
       - name: Dependencies
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
@@ -258,28 +266,49 @@ jobs:
         # Only the tests use them.
         run: pip install pynose numpy pandas setuptools
       - *setup_ccache
-      - name: MASA
+      - name: Toolchain ID
+        # The MPI and compiler versions, for the MASA key: a runner image
+        # with a new OpenMPI or compiler builds MASA again.
+        run: echo "TOOLCHAIN_ID=$({ mpirun --version; mpicc --version; } 2>&1 | shasum -a 256 | cut -c1-8)" >> $GITHUB_ENV
+      # Restore only, and save only from development (setup-ccache's
+      # SAVE_CCACHE), like the ccaches and PeleLMeX's Hypre install: a PR
+      # builds MASA itself if development has no copy.
+      - name: Restore MASA
+        id: cache-masa
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/masa-install
+          key: masa-${{runner.os}}-${{runner.arch}}-${{env.TOOLCHAIN_ID}}-${{env.METAPHYSICL_COMMIT}}-${{env.MASA_COMMIT}}
+      - name: Build MASA
+        if: steps.cache-masa.outputs.cache-hit != 'true'
+        working-directory: ${{runner.temp}}
         run: |
-          DEPS=${{runner.workspace}}/deps
-          mkdir -p ${DEPS}
-          # Install MetaPhysicL
-          cd ${DEPS}
-          git clone --recursive https://github.com/roystgnr/MetaPhysicL.git
+          clone() {
+            git clone -q --recursive "$1" "$2"
+            git -C "$2" checkout -q "$3"
+            git -C "$2" submodule update -q --init --recursive
+          }
+          clone https://github.com/roystgnr/MetaPhysicL.git MetaPhysicL ${METAPHYSICL_COMMIT}
           cd MetaPhysicL
           ./bootstrap
-          ./configure --prefix="${DEPS}/install/MetaPhysicL"
+          ./configure --prefix="${MASA_INSTALL}/MetaPhysicL"
           make -j ${{env.NPROCS}}
           make install
-          # Install MASA
-          cd ${DEPS}
-          git clone --recursive https://github.com/manufactured-solutions/MASA.git
+          cd ..
+          clone https://github.com/manufactured-solutions/MASA.git MASA ${MASA_COMMIT}
           cd MASA
           ./bootstrap
           ./configure CXX='mpicxx -std=c++11' CC=mpicc \
-            METAPHYSICL_DIR="${DEPS}/install/MetaPhysicL" \
-            --prefix="${DEPS}/install/MASA"
+            METAPHYSICL_DIR="${MASA_INSTALL}/MetaPhysicL" \
+            --prefix="${MASA_INSTALL}/MASA"
           make -j ${{env.NPROCS}}
           make install
+      - name: Save MASA
+        if: env.SAVE_CCACHE == 'true' && steps.cache-masa.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/masa-install
+          key: ${{steps.cache-masa.outputs.cache-primary-key}}
       - name: Configure
         run: |
           # CMake File API query, for Build's ctest_targets.py.
@@ -298,7 +327,7 @@ jobs:
           -DPELE_SAVE_GOLDS:BOOL=${{env.DO_REF_COMPARE == 'true' && 'ON' || 'OFF'}} \
           -DPELE_SAVED_GOLDS_DIRECTORY=${{runner.workspace}}/build \
           -DPELE_EXCLUDE_BUILD_IN_CI:BOOL=ON \
-          -DMASA_ROOT:PATH=${{runner.workspace}}/deps/install/MASA \
+          -DMASA_ROOT:PATH=${MASA_INSTALL}/MASA \
           ${{github.workspace}}
       - name: Build
         run: |
@@ -351,7 +380,7 @@ jobs:
           -DPELE_ENABLE_MASA:BOOL=ON \
           -DPELE_EXCLUDE_BUILD_IN_CI:BOOL=ON \
           -DPELE_SKIP_NON_FCOMPARE_TESTS:BOOL=ON \
-          -DMASA_ROOT:PATH=${{runner.workspace}}/deps/install/MASA \
+          -DMASA_ROOT:PATH=${MASA_INSTALL}/MASA \
           ${{github.workspace}}
       - name: Build Reference Version
         if: env.DO_REF_COMPARE == 'true'
