@@ -1,0 +1,24 @@
+name: KeepCaches
+
+# GitHub evicts a cache after 7 days without access, and a restore counts as
+# an access. PelePhysics' KeepCaches restores, twice a week, each of
+# development's ccaches that nothing has used for 2 days, so PRs still find
+# them when development has had no push for a while; no build runs, and
+# nothing is saved. The ccaches are saved by PeleC-CI runs on development.
+# The ref is the PelePhysics submodule's commit.
+on:
+  workflow_dispatch:
+  schedule:
+    # 40 minutes after PelePhysics' and 20 after PeleLMeX's, so the three
+    # repositories' runs do not compete for runners.
+    - cron: '40 3 * * 1,4'
+
+jobs:
+  KeepCaches:
+    permissions:
+      # gh cache list
+      actions: read
+      contents: read
+    # The fork until PelePhysics#740 merges: Actions cannot load a workflow
+    # at a commit that only a fork's branch has.
+    uses: ThomasHowarth/PelePhysics/.github/workflows/keep-caches.yml@98df94773b1a623d91aa098b25a21a43acc83416
