@@ -687,12 +687,7 @@ jobs:
     steps:
       - name: Clone
         uses: actions/checkout@v6
-      - name: Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Dependencies
-        run: |
-          pip install codespell
+      # pipx is on the runner: no Python setup or install step, as in
+      # PelePhysics' CI.
       - name: Run codespell
-        run: codespell
+        run: pipx run codespell
