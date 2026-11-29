@@ -203,7 +203,10 @@ jobs:
             procs: $(sysctl -n hw.ncpu)
             reference_comparison: ON
           - os: ubuntu-24.04
-            install_deps: sudo apt-get update && sudo apt-get install -y libopenmpi-dev openmpi-bin libtool-bin
+            # AMReX's script (compilers, OpenMPI), and libtool for MASA
+            # The shell's GITHUB_WORKSPACE: github.workspace is empty when the
+            # matrix is evaluated, before the job has a runner.
+            install_deps: ${GITHUB_WORKSPACE}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/dependencies.sh && sudo apt-get install -y libtool-bin
             procs: $(nproc)
             reference_comparison: OFF
           - build_type: Release
@@ -365,8 +368,8 @@ jobs:
           submodules: 'recursive'
       - name: Dependencies
         run: |
-          # Install MPI
-          sudo apt-get update && sudo apt-get install -y libopenmpi-dev openmpi-bin
+          # AMReX's script: compilers and OpenMPI
+          ${{github.workspace}}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/dependencies.sh
       - name: Setup
         run: |
           echo "NPROCS=$(nproc)" >> $GITHUB_ENV
@@ -413,6 +416,8 @@ jobs:
       - name: Setup
         run: |
           echo "NPROCS=$(nproc)" >> $GITHUB_ENV
+      # PelePhysics' script (AMReX's, plus what Pele needs), which also puts
+      # the toolkit on PATH for the later steps.
       - name: Dependencies
         run: |
           ${{github.workspace}}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh
@@ -420,9 +425,6 @@ jobs:
       - *setup_ccache
       - name: Configure
         run: |
-          # /usr/local/cuda points at whichever version dependencies_cuda.sh installed.
-          export PATH=/usr/local/nvidia/bin:/usr/local/cuda/bin:${PATH}
-          export LD_LIBRARY_PATH=/usr/local/nvidia/lib:/usr/local/nvidia/lib64:/usr/local/cuda/lib64:${LD_LIBRARY_PATH}
           cmake -Bbuild-cuda \
             -DCMAKE_BUILD_TYPE:STRING=Release \
             -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON \
@@ -452,20 +454,13 @@ jobs:
       - name: Setup
         run: |
           echo "NPROCS=$(nproc)" >> $GITHUB_ENV
+      # PelePhysics' script: AMReX's ROCm install (ROCm 7.2.4, after freeing
+      # disk space), with ROCm on PATH for the later steps.
       - name: Dependencies
-        run: |
-          ${{github.workspace}}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh
-          sudo mkdir --parents --mode=0755 /etc/apt/keyrings
-          wget https://repo.radeon.com/rocm/rocm.gpg.key -O - | gpg --dearmor | sudo tee /etc/apt/keyrings/rocm.gpg > /dev/null
-          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/6.3.3 noble main" | sudo tee --append /etc/apt/sources.list.d/rocm.list
-          echo -e 'Package: *\nPin: release o=repo.radeon.com\nPin-Priority: 600' | sudo tee /etc/apt/preferences.d/rocm-pin-600
-          echo 'export PATH=/opt/rocm/llvm/bin:/opt/rocm/bin:/opt/rocm/profiler/bin:/opt/rocm/opencl/bin:$PATH' | sudo tee -a /etc/profile.d/rocm.sh
-          sudo apt-get update
-          sudo apt-get install -y rocm-dev rocrand-dev rocprim-dev hiprand-dev
+        run: ${{github.workspace}}/Submodules/PelePhysics/.github/workflows/dependencies/dependencies_hip.sh
       - *setup_ccache
       - name: Configure
         run: |
-          source /etc/profile.d/rocm.sh
           hipcc --version
           cmake -B${{runner.workspace}}/build-hip \
           -DCMAKE_BUILD_TYPE:STRING=Release \
@@ -485,7 +480,6 @@ jobs:
           ${{github.workspace}}
       - name: Build
         run: |
-          source /etc/profile.d/rocm.sh
           ccache -z
           cmake --build ${{runner.workspace}}/build-hip --parallel ${{env.NPROCS}}
           ccache -s
@@ -504,14 +498,12 @@ jobs:
       - name: Setup
         run: |
           echo "NPROCS=$(nproc)" >> $GITHUB_ENV
+      # PelePhysics' script: AMReX's oneAPI install, with oneAPI's
+      # environment (setvars.sh) loaded in the later steps.
       - name: Dependencies
         run: |
           ${{github.workspace}}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh
-          sudo wget https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB
-          sudo apt-key add GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB
-          echo "deb https://apt.repos.intel.com/oneapi all main" | sudo tee /etc/apt/sources.list.d/oneAPI.list
-          sudo apt-get update
-          sudo apt-get install -y intel-oneapi-compiler-dpcpp-cpp intel-oneapi-mkl-devel
+          ${{github.workspace}}/Submodules/PelePhysics/.github/workflows/dependencies/dependencies_dpcpp.sh
       # Depend mode, as AMReX's oneAPI jobs: hash the headers the compiler
       # lists instead of preprocessing, which is slow with icpx.
       - name: Set Up Ccache
@@ -521,8 +513,6 @@ jobs:
           depend: true
       - name: Configure
         run: |
-          # setvars.sh returns nonzero under errexit; || suspends errexit.
-          source /opt/intel/oneapi/setvars.sh || true
           cmake -B${{runner.workspace}}/build-sycl \
             -DCMAKE_BUILD_TYPE:STRING=Release \
             -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON \
@@ -537,8 +527,6 @@ jobs:
             ${{github.workspace}}
       - name: Build
         run: |
-          # setvars.sh returns nonzero under errexit; || suspends errexit.
-          source /opt/intel/oneapi/setvars.sh || true
           ccache -z
           cmake --build ${{runner.workspace}}/build-sycl --parallel ${{env.NPROCS}}
           ccache -s
