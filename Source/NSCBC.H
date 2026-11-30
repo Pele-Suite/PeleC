@@ -231,7 +231,7 @@ struct Params
       return false;
     }
     // Written so that NaN fails as well.
-    if (!((beta_s >= 0.0) && (beta_s <= 1.0))) {
+    if (!(beta_s >= 0.0) || !(beta_s <= 1.0)) {
       why = "bc_nscbc_beta_s must lie in [0, 1] (1 discards the reaction "
             "source, 0 includes it fully)";
       return false;
