@@ -95,7 +95,9 @@ jobs:
           # the runner context is not available in env:.
           echo "CCACHE_BASEDIR=${{runner.workspace}}" >> $GITHUB_ENV
           if [ "${RUNNER_OS}" = Linux ]; then
-            ${{github.workspace}}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/dependencies_ccache.sh
+            # Not AMReX's dependencies_ccache.sh: its single unchecked wget
+            # failed this step (and the job) on a transient download error.
+            ${{github.workspace}}/.github/scripts/install_ccache.sh
           fi
       # Restore only; the cache is saved at the end of the job, and only from
       # development (SAVE_CCACHE). Reused (*restore_ccache) by the other build
