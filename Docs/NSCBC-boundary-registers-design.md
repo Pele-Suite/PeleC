@@ -36,8 +36,9 @@ the driver, and one of them failed in an instructive way.
   SDC re-fills stay idempotent because the registers are frozen during an
   advance.
 * Registers update **exactly once per level advance**, after the new-time
-  state exists, outside any fill path. The update is per-point local, so
-  it is MPI-decomposition-independent by construction.
+  state exists, outside any fill path. The update is per-point local, and
+  the store is then replicated on every rank (see *Determinism* below), so
+  every fill reads the same register values whatever the decomposition.
 * Registers are **checkpointed**; restart is bit-identical, gated.
 * **CLR is the registers-off limit**: every register consumer is additive
   and off by default; the entire measured suite is unchanged with
@@ -134,7 +135,11 @@ a flat `Gpu::DeviceVector<Real>` indexed by `(face, flattened tangential
 index, component)` — not a face-band MultiFab. The band is a 2-D skin of
 the domain; a MultiFab would buy distributed ownership at the price of
 FillPatch-adjacent machinery, and the skin is small enough (≲1 MB at
-chamber resolution) to replicate. Components:
+chamber resolution) to replicate. That does not scale without limit: every
+rank holds the whole store, 7 values per boundary point of every domain
+face, and the update sums each characteristic face's store across ranks
+once per advance — about 235 MB per 2048² face (1.4 GB per rank for a
+2048³ box with every face registered). Components:
 `{ema_u, ema_p, u_minus, dp_ac, trend_dS, ema_rhoc, init}`. One pair of EMAs
 serves both consumers: with `ΔR = (u_out − ū_out) + (p − p̄)/ρc_ref` the
 outgoing invariant's departure from its mean, NRI's `u_minus = ½ΔR` and
@@ -182,20 +187,27 @@ Gates, all green: driver t3 register+FF I_in ∈ [0.85, 1.15] across the
 matrix; PeleC duct NRI point I_in = 0.996 (driver 1.031); PeleC planar
 σ = 16 NDNR 30.10% → 0.90% with the mean held to 9 ppm, and settled to
 1.9e-9 of ambient over 40 L/c (1.24%, 12 ppm and 1.2e-7 with the single-EMA
-invariant); restart bit-identity with `NSCBCRegisters` in the checkpoint. Measured tables: `Exec/RegTests/NSCBC-Acoustic/README.md`.
+invariant); restart bit-identity with `NSCBCRegisters` in the checkpoint,
+on the same or a different rank count. Measured tables: `Exec/RegTests/NSCBC-Acoustic/README.md`.
 
-Determinism, measured not assumed. The ownership invariant (EMA state on
+Determinism, measured not assumed. An ownership invariant (EMA state on
 the owning rank, zero elsewhere) was not enough on its own: a fill does read
-band points another rank owns, because the tangential clamp reaches into the
-FAB's tangential ghost cells (and coarse-patch and corner-strip FABs are built
-away from the owner), and a zeroed register there silently made that ghost
-classical. A planar, face-uniform case cannot see it (n1 vs n6 bit-identical
+band points another rank owns -- the tangential rows beyond a periodic seam
+and the FAB's tangential ghost cells (and coarse-patch and corner-strip FABs
+are built away from the owner) -- and a zeroed register there silently made
+that ghost classical. A planar, face-uniform case cannot see it (n1 vs n6 bit-identical
 on a 400×64 grid with `max_grid_size=32`); a 2-D radial pulse on 16 boxes with
-NDNR on differed n1 vs n4 by 1.4% at a box seam on the boundary. The fix
-replicates the two corrections the fill reads (`u_minus`, `dp_ac`) on every
-rank after each update, one sum per characteristic face (exact: one rank
-contributes each entry); the EMA state keeps the owner-only invariant. The
-radial case is now bit-identical n1 vs n4, inviscid and viscous. (Two earlier "failures" of this test were
+NDNR on differed n1 vs n4 by 1.4% at a box seam on the boundary. Replicating
+just the two corrections the fill reads fixed that, but left the EMA state
+owner-only, so a change of level-0 ownership (regrid, load balance,
+`regrid_on_restart`) re-seeded it at the new owner and kept a stale copy at
+the old one. The store now replicates the whole state on every rank after
+each update, one sum per characteristic face (exact: one rank contributes
+each entry); the checkpoint is the IOProcessor's copy, and a restart on any
+decomposition takes it whole. The
+radial case is bit-identical n1 vs n4, inviscid and viscous, and a restart
+on a different rank count (n4 → n3) is bit-identical to the straight run
+(re-measured 2026-12-01). (Two earlier "failures" of this test were
 artifacts worth remembering: the case's GNUmakefile builds `USE_MPI=FALSE`
 by default, so `mpiexec -n 6` launched six serial clones racing over one
 plotfile; and a multi-rank plotfile shards `Cell_D` across files, so

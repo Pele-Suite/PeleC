@@ -1,3 +1,4 @@
+#include <utility>
 #include <limits>
 #include <string>
 #include <memory>
@@ -86,15 +87,18 @@ nscbc_diag()
 //  from it once per advance.  The band of a
 //  face is a structured (SPACEDIM-1)-dimensional strip over the domain's
 //  tangential extent, so the whole store is one small flat device array
-//  indexed by face and flattened tangential index -- no MultiFab.  The EMA
-//  state is updated only by the rank that owns the band cell, and entries a
-//  rank does not own are EXACTLY ZERO there (which makes the checkpoint
-//  gather a sum).  The two corrections the fill reads, u_minus and dp_ac,
-//  are instead REPLICATED on every rank after each update: a fill does read
-//  band points other ranks own (the tangential clamp reaches into the FAB's
-//  tangential ghost cells, and coarse-patch and corner-strip FABs are built
-//  away from the owner), and a zero there would silently make the boundary
-//  classical at that point and the answer decomposition-dependent.
+//  indexed by face and flattened tangential index -- no MultiFab.  Each
+//  entry is updated by the one rank that owns its band cell, and the WHOLE
+//  store is then REPLICATED on every rank (one sum per characteristic face
+//  per advance; exactly one rank contributes each entry, so the sum is
+//  exact).  Replication is what the fill needs -- it reads band points
+//  other ranks own (the tangential rows beyond a periodic seam and the
+//  FAB's tangential ghost cells, and coarse-patch and corner-strip FABs are
+//  built away from the owner), and a zero there would silently make the
+//  boundary classical at that point and the answer decomposition-dependent
+//  -- and it is what keeps the EMA state when level-0 ownership changes
+//  (regrid, load balance, regrid_on_restart): the new owner already holds
+//  it.  The price is a store and a face-sized allreduce on every rank.
 //
 //  The fill reads the registers frozen (they change once per advance,
 //  outside every fill path), and the kernel in NSCBC.H never sees them at
@@ -162,7 +166,7 @@ nscbc_registers(const amrex::Box& dom)
       delete nscbc_reg_p;
       nscbc_reg_p = nullptr;
     });
-  } else if (static_cast<long>(nscbc_reg_p->size()) != want) {
+  } else if (std::cmp_not_equal(nscbc_reg_p->size(), want)) {
     nscbc_reg_p->clear();
     nscbc_reg_p->resize(want, 0.0);
   }
@@ -1075,7 +1079,13 @@ PeleC::nscbc_check_fine_faces() const
           "characteristic fill's stencil is level-local, so a refined patch "
           "on a characteristic face makes the boundary condition "
           "level-dependent. Keep refinement away from characteristic faces "
-          "(see Source/NSCBC.H). (This warning is printed once per face.)");
+          "(see Source/NSCBC.H)." +
+          ((bc_nscbc_nri || bc_nscbc_ndnr)
+             ? std::string(
+                 " The boundary registers (pelec.bc_nscbc_nri / _ndnr) act "
+                 "on level 0 only: this level fills the face without them.")
+             : std::string()) +
+          " (This warning is printed once per face.)");
       }
     }
   }
@@ -1403,10 +1413,9 @@ PeleC::nscbc_check_periodic_wrap()
 
 // The once-per-advance register update (design note, phase A/B/C).  Runs on
 // level 0 after the new-time state exists, on the faces the characteristic
-// treatment can reach (Hard/UserBC).  The EMA state is per-point local and
-// written only by the owning rank (the zero-elsewhere invariant); the
-// composed corrections are then replicated by one sum per face, so every
-// rank's fills read the same values.
+// treatment can reach (Hard/UserBC).  Each entry is advanced by the rank
+// owning its band cell, then the face's whole state is replicated by one
+// sum, so every rank holds -- and every fill reads -- the same values.
 void
 PeleC::nscbc_update_registers(const amrex::Real dt)
 {
@@ -1445,8 +1454,8 @@ PeleC::nscbc_update_registers(const amrex::Real dt)
       if ((bct != PCPhysBCType::inflow) && (bct != PCPhysBCType::user_bc)) {
         continue; // never read: the fill only reaches ext_dir faces
       }
-      // This face's corrections, gathered here (owner entries, zero
-      // elsewhere) and replicated by the sum below: [t][u_minus, dp_ac].
+      // This face's whole register state, written here by the owner of
+      // each band cell (zero elsewhere) and replicated by the sum below.
       const long off = nscbc_reg_face_offset(idir, side, dom);
       long npts = 1;
       for (int d = 0; d < AMREX_SPACEDIM; ++d) {
@@ -1454,8 +1463,9 @@ PeleC::nscbc_update_registers(const amrex::Real dt)
           npts *= dom.length(d);
         }
       }
-      amrex::Gpu::DeviceVector<amrex::Real> cmp(2 * npts, 0.0);
+      amrex::Gpu::DeviceVector<amrex::Real> cmp(reg::ncomp * npts, 0.0);
       amrex::Real* cp = cmp.data();
+      amrex::Long* diag = nscbc_diag().data();
 
       amrex::Box band = dom;
       if (side == 0) {
@@ -1494,23 +1504,26 @@ PeleC::nscbc_update_registers(const amrex::Real dt)
             };
             const long ridx = nscbc_reg_index(idir, side, iv, dom);
             const long t = ridx / reg::ncomp - off;
+            // Hand this entry's state to the replication sum.
+            auto publish = [&]() {
+              for (int n = 0; n < reg::ncomp; ++n) {
+                cp[reg::ncomp * t + n] = rp[ridx + n];
+              }
+            };
             amrex::Real rho = 0.0, u_n = 0.0, p = 0.0, c = 0.0;
             prims(iv, rho, u_n, p, c);
-            if (!amrex::Math::isfinite(p) || (c <= 0.0) || (rho <= 0.0)) {
-              // leave the register untouched on a sick state
-              cp[2 * t] = rp[ridx + reg::u_minus];
-              cp[2 * t + 1] = rp[ridx + reg::dp_ac];
+            if (
+              !amrex::Math::isfinite(p) || !amrex::Math::isfinite(c) ||
+              !(c > 0.0) || !(rho > 0.0)) {
+              // Not a usable state: keep the register as it was, counted.
+              amrex::HostDevice::Atomic::Add(
+                &diag[pc_nscbc::Diag::register_frozen], amrex::Long(1));
+              publish();
               return;
             }
             const amrex::Real rhoc = rho * c;
             const amrex::Real rc_ref =
-              (rp == nullptr)
-                ? rhoc
-                : ((rp[nscbc_reg_index(idir, side, iv, dom) + reg::init] == 0.0)
-                     ? rhoc
-                     : rp
-                         [nscbc_reg_index(idir, side, iv, dom) +
-                          reg::ema_rhoc]);
+              (rp[ridx + reg::init] == 0.0) ? rhoc : rp[ridx + reg::ema_rhoc];
             const amrex::Real u_out = n_sgn * u_n;
 
             const amrex::Real tau = 6.0 * L_ref / c; // 3 t_a = 6 L/c
@@ -1560,8 +1573,7 @@ PeleC::nscbc_update_registers(const amrex::Real dt)
             // lagged integral loop around the domain's pressure: it grew
             // without bound in a vented duct (NSCBC-Acoustic, sigma >= 4).
             rp[ridx + reg::dp_ac] = 0.5 * rc_ref * dR_out;
-            cp[2 * t] = rp[ridx + reg::u_minus];
-            cp[2 * t + 1] = rp[ridx + reg::dp_ac];
+            publish();
           });
       }
 
@@ -1575,18 +1587,17 @@ PeleC::nscbc_update_registers(const amrex::Real dt)
         h.data(), static_cast<int>(h.size()));
       amrex::Gpu::copy(
         amrex::Gpu::hostToDevice, h.begin(), h.end(), cmp.begin());
-      amrex::ParallelFor(npts, [=] AMREX_GPU_DEVICE(long t) noexcept {
-        rp[(off + t) * reg::ncomp + reg::u_minus] = cp[2 * t];
-        rp[(off + t) * reg::ncomp + reg::dp_ac] = cp[2 * t + 1];
-      });
+      amrex::ParallelFor(
+        reg::ncomp * npts, [=] AMREX_GPU_DEVICE(long e) noexcept {
+          rp[off * reg::ncomp + e] = cp[e];
+        });
       amrex::Gpu::streamSynchronize(); // before cmp is freed
     }
   }
 }
 
-// Checkpoint the registers: gather (sum -- the zero-elsewhere invariant
-// makes it exact for the EMA state; the replicated corrections enter from
-// the IOProcessor's copy alone) and write one small file from it.
+// Checkpoint the registers: the store is replicated, so the IOProcessor's
+// copy is the whole state.
 void
 PeleC::nscbc_registers_checkpoint(const std::string& dir)
 {
@@ -1600,14 +1611,6 @@ PeleC::nscbc_registers_checkpoint(const std::string& dir)
   std::vector<amrex::Real> h(regs.size());
   amrex::Gpu::copy(
     amrex::Gpu::deviceToHost, regs.begin(), regs.end(), h.begin());
-  if (!amrex::ParallelDescriptor::IOProcessor()) {
-    for (size_t e = 0; e < h.size(); e += reg::ncomp) {
-      h[e + reg::u_minus] = 0.0;
-      h[e + reg::dp_ac] = 0.0;
-    }
-  }
-  amrex::ParallelDescriptor::ReduceRealSum(
-    h.data(), static_cast<int>(h.size()));
   if (amrex::ParallelDescriptor::IOProcessor()) {
     std::ofstream f(dir + "/NSCBCRegisters", std::ios::binary);
     const long n = static_cast<long>(h.size());
@@ -1618,11 +1621,12 @@ PeleC::nscbc_registers_checkpoint(const std::string& dir)
   }
 }
 
-// Restore the registers: read, broadcast, then zero the EMA state this rank
-// does not own so the invariant (and the next checkpoint's gather) holds; the
-// replicated corrections stay everywhere.
-// A checkpoint without the file (pre-register, or registers then disabled)
-// restarts with cold registers, which re-seed on the first advance.
+// Restore the registers: read on the IOProcessor and broadcast.  The store
+// is replicated, so every rank takes the whole state, whatever the restart
+// decomposition.  A checkpoint without the file (pre-register, or registers
+// then disabled) restarts with cold registers, which re-seed on the first
+// advance; a file sized for a different domain is said so, and also
+// re-seeds.
 void
 PeleC::nscbc_registers_restart(const std::string& dir)
 {
@@ -1631,69 +1635,44 @@ PeleC::nscbc_registers_restart(const std::string& dir)
   }
   auto& regs = nscbc_registers(geom.Domain());
   std::vector<amrex::Real> h(regs.size(), 0.0);
+  // 1 = restored, 0 = no file, -1 = file for a different register size
   int have = 0;
+  long n_file = 0;
   if (amrex::ParallelDescriptor::IOProcessor()) {
     std::ifstream f(dir + "/NSCBCRegisters", std::ios::binary);
     if (f.good()) {
-      long n = 0;
-      f.read(reinterpret_cast<char*>(&n), sizeof(n));
-      if (n == static_cast<long>(h.size())) {
+      f.read(reinterpret_cast<char*>(&n_file), sizeof(n_file));
+      if (std::cmp_equal(n_file, h.size())) {
         f.read(
           reinterpret_cast<char*>(h.data()),
-          static_cast<std::streamsize>(n * sizeof(amrex::Real)));
-        have = 1;
+          static_cast<std::streamsize>(n_file * sizeof(amrex::Real)));
+        have = f.good() ? 1 : -1;
+      } else {
+        have = -1;
       }
     }
   }
   amrex::ParallelDescriptor::Bcast(
     &have, 1, amrex::ParallelDescriptor::IOProcessorNumber());
-  if (have == 0) {
+  if (have != 1) {
     if (amrex::ParallelDescriptor::IOProcessor()) {
-      amrex::Print() << "  NSCBC: no register file in the checkpoint; "
-                        "registers re-seed on the first advance.\n";
+      if (have == 0) {
+        amrex::Print() << "  NSCBC: no register file in the checkpoint; "
+                          "registers re-seed on the first advance.\n";
+      } else {
+        amrex::Warning(
+          "NSCBC: the checkpoint's register file holds " +
+          std::to_string(n_file) + " values, not the " +
+          std::to_string(h.size()) +
+          " this domain needs (or could not be read); the boundary "
+          "registers re-seed on the first advance.");
+      }
     }
     return;
   }
   amrex::ParallelDescriptor::Bcast(
     h.data(), static_cast<int>(h.size()),
     amrex::ParallelDescriptor::IOProcessorNumber());
-
-  // Zero the state this rank does not own.
-  const amrex::Box dom = geom.Domain();
-  std::vector<char> owned(h.size() / reg::ncomp, 0);
-  for (int idir = 0; idir < AMREX_SPACEDIM; ++idir) {
-    for (int side = 0; side < 2; ++side) {
-      amrex::Box band = dom;
-      if (side == 0) {
-        band.setBig(idir, dom.smallEnd(idir));
-      } else {
-        band.setSmall(idir, dom.bigEnd(idir));
-      }
-      for (int bi = 0; bi < grids.size(); ++bi) {
-        if (dmap[bi] != amrex::ParallelDescriptor::MyProc()) {
-          continue;
-        }
-        const amrex::Box b = grids[bi] & band;
-        if (!b.ok()) {
-          continue;
-        }
-        amrex::LoopOnCpu(b, [&](int i, int j, int k) {
-          amrex::ignore_unused(k); // 2-D: AMREX_D_DECL drops it
-          const amrex::IntVect iv(AMREX_D_DECL(i, j, k));
-          owned[nscbc_reg_index(idir, side, iv, dom) / reg::ncomp] = 1;
-        });
-      }
-    }
-  }
-  for (size_t e = 0; e < owned.size(); ++e) {
-    if (owned[e] == 0) {
-      for (int n = 0; n < reg::ncomp; ++n) {
-        if ((n != reg::u_minus) && (n != reg::dp_ac)) {
-          h[e * reg::ncomp + n] = 0.0;
-        }
-      }
-    }
-  }
   amrex::Gpu::copy(amrex::Gpu::hostToDevice, h.begin(), h.end(), regs.begin());
 }
 
@@ -1904,7 +1883,7 @@ PeleC::nscbc_report_diagnostics(const int step)
     h[pc_nscbc::Diag::eos_failure] + h[pc_nscbc::Diag::floored] +
     h[pc_nscbc::Diag::transverse_drop] + h[pc_nscbc::Diag::source_drop] +
     h[pc_nscbc::Diag::stencil_short] + h[pc_nscbc::Diag::target_incomplete] +
-    h[pc_nscbc::Diag::passive_unset];
+    h[pc_nscbc::Diag::passive_unset] + h[pc_nscbc::Diag::register_frozen];
   const amrex::Long structure = h[pc_nscbc::Diag::structure];
   if (
     amrex::ParallelDescriptor::IOProcessor() &&
@@ -1921,7 +1900,8 @@ PeleC::nscbc_report_diagnostics(const int step)
                    << ",  target incomplete "
                    << h[pc_nscbc::Diag::target_incomplete]
                    << ",  passives unset " << h[pc_nscbc::Diag::passive_unset]
-                   << "\n";
+                   << ",  register frozen "
+                   << h[pc_nscbc::Diag::register_frozen] << "\n";
     if (structure > 0) {
       // Advisory, not a fallback: a front is in the outflow boundary cells.
       // A flame there is what the flame closures exist for; a front without
