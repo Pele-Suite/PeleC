@@ -54,9 +54,9 @@ def run(s, nsteps=60000, cfl=0.5):
         p_g = 0.5 * rc * (Rp_g - Rm_g)
         # left ghost: rigid wall (reflect u)
         pe = np.concatenate(([p[0]], p, [p_g]))
-        ue = np.concatenate(([-u[0]], u, [u_g]))
+        u_ext = np.concatenate(([-u[0]], u, [u_g]))
         pL, pR = pe[:-1], pe[1:]
-        uL, uR = ue[:-1], ue[1:]
+        uL, uR = u_ext[:-1], u_ext[1:]
         pf = 0.5 * (pL + pR) + 0.5 * rc * (uL - uR)
         uf = 0.5 * (uL + uR) + 0.5 * (pL - pR) / rc
         p = p - dt * rho * c * c * (uf[1:] - uf[:-1]) / dx + dt * S

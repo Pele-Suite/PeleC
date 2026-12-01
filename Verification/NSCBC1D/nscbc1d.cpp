@@ -3255,9 +3255,9 @@ duct_forced(
       const Real sn = std::sin(om * t), cn = std::cos(om * t);
       us += qb.u * sn * dt;
       uc += qb.u * cn * dt;
-      const Real Rin = qb.u + qb.p / (rho0 * c0); // enters through the lo face
-      rs += Rin * sn * dt;
-      rc += Rin * cn * dt;
+      const Real R_in = qb.u + qb.p / (rho0 * c0); // enters through the lo face
+      rs += R_in * sn * dt;
+      rc += R_in * cn * dt;
       wsum += dt;
       for (int i = 0; i < cs.n; i++) {
         const Real p = get_prim(f.at(i)).p;
@@ -3532,7 +3532,7 @@ run_t3_t5(bool profiles, int n, Real relax_cli)
           std::min(static_cast<int>((s / 16.0) * (n - 1) + 0.5), n - 1);
         std::printf(" %6.1f", r.prms[i]);
       }
-      std::printf("\n      anly:");
+      std::printf("\n      theo:");
       for (int s = 0; s < 17; s++) {
         const int i =
           std::min(static_cast<int>((s / 16.0) * (n - 1) + 0.5), n - 1);
