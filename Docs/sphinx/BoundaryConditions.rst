@@ -60,7 +60,25 @@ Enable it with::
 
 and provide a ``bcnormal_nscbc`` hook in the problem's ``prob.H`` (see below). The switch alone does nothing: the
 treatment is applied only at boundary *points* for which that hook returns a live target, so a problem that does not
-provide it is unaffected. A face must be ``Hard`` or ``UserBC`` for the treatment to reach it.
+provide it is unaffected. The hook must be a static member function of the struct that the problem's ``prob.H``
+aliases to ``ProblemSpecificFunctions`` (derived from ``DefaultProblemSpecificFunctions``); a free function of the
+same name is never called. It is consulted only on ``Hard``/``UserBC`` faces, so an outlet left ``FOExtrap`` stays
+first-order extrapolation. The run log names each face the treatment has reached, and warns if it reaches none.
+
+Some combinations are rejected at startup rather than run incorrectly:
+
+* the rotating frame (``pelec.do_rf = 1``): the characteristic ghost does not carry the centrifugal energy term;
+* :math:`\beta < 1` in RZ geometry: the transverse terms omit the :math:`u_r/r` part of the divergence;
+* ``pelec.state_nghost > 0``: chemistry would be integrated in the ghost cells the boundary writes;
+* :math:`\beta_s < 1` without ``pelec.do_react = 1``, or with the GammaLaw EOS, which has no reaction rate;
+* ``bc_nscbc_extrap_material = 1`` with :math:`\sigma = 0` (unless ``bc_nscbc_pin_farfield = 1``);
+* ``bc_nscbc_nri`` or ``bc_nscbc_ndnr`` without ``bc_nscbc = 1``, and ``bc_nscbc_ndnr`` with
+  ``bc_nscbc_pin_farfield``.
+
+The ghost-cell NSCBC of the old Fortran implementation has been removed, together with the ``pelec.nscbc_adv`` and
+``pelec.nscbc_diff`` inputs that controlled it: PeleC aborts if either is set to 1 in an inputs file, and warns and
+ignores it if set to 0. Its sign conventions (``relax_T`` negative, ``sigma_out`` negative for a local Mach number)
+do not carry over.
 
 .. note::
 
@@ -110,7 +128,7 @@ the derivation's assumptions, and its optimum (0.5) is empirical.
    0.5                         **3.8×**                     1.08%
    0.2                         6.9×                         2.21%
    0.0 (full)                  unstable (772×)              2.95%
-   local Mach (pointwise)      16.1×                        —
+   < 0 (normal Mach)           16.1×                        —
    ==========================  ==========================  =============================
 
 Note the shape of that curve: too little correction costs a factor of a few, **too much is catastrophic** —
@@ -118,9 +136,9 @@ Note the shape of that curve: too little correction costs a factor of a few, **t
 :math:`\beta` is far more dangerous than an absent one. Start at 0.5 and raise it toward 1 if the boundary is
 mostly met at grazing incidence.
 
-A negative :math:`\beta` selects the local outward-normal Mach number :math:`|u_n|/c` *pointwise* (the legacy Fortran
-convention, but the Fortran used :math:`|u|/c`). The measurements
-do not support it — not because the value lands wrong (a constant 0.2 is better than :math:`\beta = 1`) but because
+A negative :math:`\beta` sets :math:`\beta`, point by point, to the outward-normal Mach number
+:math:`\min(|u_n|/c, 1)` (the legacy Fortran used the velocity magnitude :math:`|u|/c`; this is not that). The
+measurements do not support it — not because the value lands wrong (a constant 0.2 is better than :math:`\beta = 1`) but because
 the convention varies the correction point-by-point with whatever structure is crossing the boundary, and that
 wobble measures worse than no transverse terms at all.
 
@@ -221,7 +239,7 @@ In an outward-normal frame the wave speeds are :math:`u_n - c`, :math:`u_n` (wit
 * **Supersonic outflow** needs nothing; a zero-gradient copy is exact.
 * **Supersonic inflow** is a full Dirichlet condition.
 
-The implementation dispatches on the local Mach number and handles all of these, including transient flow reversal
+The implementation dispatches on the boundary-normal Mach number and handles all of these, including transient flow reversal
 through a face, without any user intervention. A reversed outflow (transient backflow, as in a chamber ringing
 down through its vent) runs through the *same* closure as forward outflow — the relaxation is restoring in both
 pressure and velocity on both sides of :math:`u = 0` — with the material (:math:`\lambda_0`) slopes upwinded off
@@ -229,16 +247,20 @@ during the reversal, so the ghost keeps the interior's material values while the
 face held in *sustained* recirculation, ``bc_nscbc_backflow_material = 1`` additionally ramps the entering
 material content to the reservoir state the problem's outflow Target supplies (T, Y, tangential u), over an
 outward-Mach band :math:`[10^{-3}, 10^{-2}]`; without it the domain draws on its own exhaust (driver check C14,
-the flush test). Breathing reversals never leave the frozen closure either way. A supersonic *inflow* whose
-Target carries no pressure is counted (``target incomplete``) rather than silently completed from the interior.
+the flush test). With it on, the outflow Target must also carry T and Y, and the passive scalars if the problem has
+any: a missing T or Y is counted (``target incomplete``) and the frozen interior value kept, unset passives are
+counted (``passives unset``), and an unset tangential velocity is a reservoir at rest. Breathing reversals never leave the frozen closure either way. A supersonic *inflow* whose
+Target carries no pressure is counted (``target incomplete``) rather than silently completed from the interior,
+as is an outflow Target without a pressure and an inflow Target without a temperature or a composition.
 A reversed *inflow* (a chamber pushing back out through its inlet) is handled the same way, mirrored: the
 velocity relaxation keeps acting on both sides of :math:`u = 0`, and the material content of the ghost hands
 over from the Target's to the interior's values across a narrow band of outward Mach number (:math:`10^{-3}`)
 instead of switching (driver check C15).
 
-The diagnostic counters report through ``pelec.sum_interval``; when that is left at its default (off), the
-counters are reported every 100 coarse steps anyway — the report prints only when something actually counted,
-so healthy runs stay quiet, but a boundary counting reversals can never look identical to one counting none.
+The diagnostic counters are reported with the integrated quantities when those are printed, at least every 100
+coarse steps whatever ``pelec.sum_interval`` and ``pelec.v`` say, and once more at the end of the run. The report
+prints only when something counted (or ``pelec.v > 1``), so healthy runs stay quiet, but a boundary counting
+reversals can never look identical to one counting none.
 
 Controls
 """"""""
@@ -266,10 +288,10 @@ needs to be changed.
    ``pelec.bc_nscbc_ndnr``                0          Outlet register: relaxation ignores the outgoing wave.
    =====================================  =========  ============================================================
 
-**All of these are positive** except ``bc_nscbc_beta``, whose negative value selects the Mach weighting above. The
-legacy Fortran implementation required ``relax_T`` to be negative and its documentation and its code disagreed about
-the sign of ``sigma_out``; every internal sign is now handled by the kernel, and a negative value of any other
-coefficient is a fatal error.
+**The relaxation coefficients are non-negative.** The legacy Fortran implementation required ``relax_T`` to be
+negative and its documentation and its code disagreed about the sign of ``sigma_out``; every internal sign is now
+handled by the kernel. A negative or non-finite :math:`\sigma`, ``relax_u`` or ``relax_t`` is fatal; :math:`\beta`
+must be finite and at most 1 (negative is allowed, see above), and :math:`\beta_s` must lie in :math:`[0, 1]`.
 
 There is deliberately **no relaxation coefficient for composition**. At an inflow every species characteristic is
 incoming, so hard imposition is well posed and needs no dial; at an outflow every species characteristic is
@@ -311,8 +333,7 @@ Soft inlets swallow acoustics and hold their target loosely; stiff ones hold the
 default 2.0 reflects under 5%. Choose from this curve: if acoustics must die at the inlet, stay at or below 2; if the
 mass flux must be held tightly against a noisy chamber, go toward 10 and accept the reflection.
 
-``bc_nscbc_pin_farfield`` replaces the relaxation by a hard pin of the incoming invariant to its far-field value. A
-value pin has no slot for a rate term, so on an outflow it ignores ``bc_nscbc_sigma`` and ``bc_nscbc_beta``.
+``bc_nscbc_pin_farfield`` replaces the relaxation by a hard pin of the incoming invariant to its far-field value.
 
 ``bc_nscbc_extrap_temperature`` addresses something the characteristic algebra does not: PeleC's diffusion operator forms
 the conductive and species fluxes at a physical boundary face from the NSCBC ghost cells, so whatever normal temperature
@@ -393,7 +414,7 @@ specified there, not only :math:`u`, :math:`T` and :math:`Y`:
 
 * **Passive scalars.** In a build with advected, auxiliary or linear (soot) scalars, set ``t.passives = true``
   and fill ``t.adv`` (per unit mass), ``t.aux`` and ``t.lin`` (as stored). Left unset, the ghost keeps the
-  interior values, so nothing about them enters, and the fill counts it (``inflow passives unset``).
+  interior values, so nothing about them enters, and the fill counts it (``passives unset``).
 * **Turbulent inflow.** With PelePhysics' TurbInflow configured on the face, ``bcnormal_nscbc`` receives the
   fluctuating velocities in ``turb_fluc``, exactly as ``bcnormal`` does; add them to ``t.u`` (or use them as the
   total velocity). Across a periodic tangential direction the fill reads them at the periodic image, so the
@@ -425,9 +446,14 @@ the domain length normal to the face), and the relaxation then ignores the wave 
   does not register as a wave: the flame of *A structure leaving through the outflow*, at :math:`\sigma = 16`
   with the flame closures, reads −1,062 dyn/cm² with NDNR against −432 without.
 
-Registers live on level 0 only (keep refinement off characteristic faces anyway), ride in checkpoints, and
-give results independent of the MPI decomposition. Their reference means need a few register time constants to
-form, so judge a register-enabled run over many acoustic transits, not one.
+Registers live on level 0 only: a refined level touching a characteristic face fills it without them (PeleC's
+fine-face warning says so; keep refinement off characteristic faces anyway). They ride in checkpoints, and the
+whole store is replicated on every rank, so every fill reads the same registers whatever the decomposition
+(measured bit-identical n1 vs n4 and n6, and across a restart on a different rank count). The price is a store of
+the whole boundary skin on every rank and one face-sized reduction per advance, which is small at present scales
+but does not scale without limit (see ``Docs/NSCBC-boundary-registers-design.md``). A band point whose state is
+unusable keeps its register, counted (``register frozen``). Their reference means need a few register time
+constants to form, so judge a register-enabled run over many acoustic transits, not one.
 
 Providing a target
 """"""""""""""""""
@@ -496,18 +522,21 @@ The quality of a characteristic boundary condition is set more by where the boun
   PeleC warns once per face when a refined level touches a Hard/UserBC face with ``bc_nscbc = 1``; measured on
   ``nscbc-acoustic-amr.inp`` the artefact is small at normal incidence, and refinement kept away from the face is
   clean to the last digit.
-* With EB geometry, ``bc_nscbc`` **requires** ``pelec.eb_zero_body_state = 1`` (fatal otherwise): the fill detects
-  covered stencil cells by non-positive density, and PeleC's default body state is a sampled *fluid* state it cannot
-  distinguish from interior data. Keep solids clear of the domain face plane itself — a body cutting the face NaNs
-  under any boundary treatment (a pre-existing EB limitation, not an NSCBC one). See ``nscbc-acoustic-eb.inp``.
+* With EB geometry the fill finds covered stencil cells from the EB geometry, not from the data (PeleC's default
+  body state is a sampled *fluid* state no test on the data could tell from interior data), so no body-state
+  setting is needed. A boundary cell that is itself covered is left to the ordinary ``bcnormal`` fill; covered
+  cells deeper in the stencil shorten it (counted, ``EB covered stencil``). Keep solids clear of the domain face
+  plane itself — a body cutting the face NaNs under any boundary treatment (a pre-existing EB limitation, not an
+  NSCBC one). See ``nscbc-acoustic-eb.inp``.
 * If a sponge or artificial-viscosity ramp is currently needed at an outflow, removing it is the acceptance test for
   the boundary condition, not something to keep for safety.
 
 Diagnosing
 """"""""""
 
-Every fallback path in the kernel is counted, and the counts are reported alongside the other integrated quantities
-when ``pelec.v > 0``. A silent fallback is a bug that will not be found.
+Every fallback path in the kernel is counted, and the counts are reported as described under *What is specified,
+and what is not* (at least every 100 coarse steps, and at the end of the run, independent of ``pelec.v``). A silent
+fallback is a bug that will not be found.
 
 .. table::
 
@@ -541,8 +570,12 @@ when ``pelec.v > 0``. A silent fallback is a bug that will not be found.
                                                     or rescale the prescribed intensity to hit the realised
                                                     one. No :math:`u'` at all: the hook is not adding
                                                     ``turb_fluc`` to its Target.
-   ``inflow passives unset`` count above zero       The inflow Target leaves the passive scalars unset; set
-                                                    ``t.passives`` and their values in the hook.
+   ``passives unset`` count above zero              An inflow Target (or, with ``backflow_material``, a
+                                                    backflowing outflow Target) leaves the passive scalars
+                                                    unset; set ``t.passives`` and their values in the hook.
+   ``target incomplete`` count above zero           The Target lacks a field the boundary type needs (an
+                                                    outflow's ``p``, an inflow's ``T`` or ``Y``, a supersonic
+                                                    inflow's ``p``); the interior value stood in. Set it.
    ``flow reversal`` count sustained above zero     The outflow is misplaced, or the face should be an
                                                     inflow. Transient counts are benign.
    ``material structure`` advisory printed          A front, flame or density gradient is sitting in the
@@ -551,8 +584,19 @@ when ``pelec.v > 0``. A silent fallback is a bug that will not be found.
                                                     ``beta_s = 0``). A front without heat release: raise
                                                     :math:`\sigma` instead. Keep ``extrap_material`` off if it
                                                     is about to cross.
-   ``EB body state`` count above zero               Covered cells are adjacent to the boundary face; the
-                                                    stencil order was degraded to avoid them.
+   ``EB covered stencil`` count above zero          Covered cells are in the boundary stencil; the stencil
+                                                    order was degraded to avoid them.
+   ``short stencil`` count above zero               A FAB held fewer interior cells along the normal than the
+                                                    extrapolation wants (a coarse patch under a fine grid on
+                                                    the face): the order dropped, and the ghost depends on
+                                                    the box layout. Keep refinement off the face.
+   ``transverse dropped`` / ``source dropped``      A transverse derivative or the reaction source could not
+                                                    be evaluated, so that term was left out: the dial is
+                                                    silently doing nothing at those points.
+   ``EOS failure`` / ``floored``                    The ghost state hit the EOS or a positivity floor; look
+                                                    at the boundary state, not the dials.
+   ``register frozen`` count above zero             A register band cell's state was unusable; that
+                                                    register kept its previous value for the advance.
    ===============================================  ==========================================================
 
 Verification
