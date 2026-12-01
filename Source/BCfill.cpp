@@ -1338,8 +1338,8 @@ PeleC::nscbc_report_diagnostics(const int step)
                    << h[pc_nscbc::Diag::stencil_short]
                    << ",  target incomplete "
                    << h[pc_nscbc::Diag::target_incomplete]
-                   << ",  inflow passives unset "
-                   << h[pc_nscbc::Diag::passive_unset] << "\n";
+                   << ",  passives unset " << h[pc_nscbc::Diag::passive_unset]
+                   << "\n";
     if (structure > 0) {
       // Advisory, not a fallback: a front is in the outflow boundary cells.
       // A flame there is what the flame closures exist for; a front without

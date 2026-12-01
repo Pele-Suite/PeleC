@@ -182,10 +182,13 @@ struct Params
   // an outward-Mach band [1e-3, 1e-2] -- continuous with w_mat's band below
   // it, fully reservoir by Mach 0.01.  Without this, a face in sustained
   // recirculation feeds the domain its own exhaust: a hot domain drawing
-  // from a cold reservoir never cools.  Only active when the Target supplies
-  // a physical state (tgt.T > 0); breathing reversals (chamber ring-down,
-  // radial rarefaction: |M| << 1e-3 at the face) never leave the frozen
-  // closure.  Default false.
+  // from a cold reservoir never cools.  With this on, the outflow Target
+  // must also supply T and Y (a missing one is counted, target_incomplete,
+  // and the frozen value stands in) and, if the problem carries passive
+  // scalars, its passives (else counted, passive_unset).  An unset tgt.u
+  // is a reservoir at rest: the tangential velocity ramps toward zero.
+  // Breathing reversals (chamber ring-down, radial rarefaction: |M| << 1e-3
+  // at the face) never leave the frozen closure.  Default false.
   bool backflow_material = false;
 
   // Boundary-normal reference length, probhi[idir] - problo[idir].  Filled per
@@ -262,10 +265,11 @@ struct Params
 
 // ---------------------------------------------------------------------------
 //  Target state returned per boundary point by the problem hook.  Only the
-//  entries relevant to `type` are read: outflow -> p; inflow -> u[], T, Y[]
-//  (and p where the inflow is supersonic; dudt and the passives are
-//  optional).  A missing p, T or Y is counted (Diag::target_incomplete) and
-//  the interior value stands in for it.
+//  entries relevant to `type` are read: outflow -> p (plus T, Y[], the
+//  tangential u[] and the passives under Params::backflow_material);
+//  inflow -> u[], T, Y[] (and p where the inflow is supersonic; dudt and the
+//  passives are optional).  A missing p, T or Y is counted
+//  (Diag::target_incomplete) and the interior value stands in for it.
 //  Deliberately no relaxation for composition: at an inflow every species
 //  characteristic is incoming (hard imposition is well posed), at an outflow
 //  all are outgoing (imposing would over-specify).
@@ -296,7 +300,8 @@ struct Target
   // are incoming at an inflow, so like Y they must be specified: set
   // `passives = true` and fill adv (per unit mass, UFA/rho), aux and lin (as
   // stored in UFX and ULIN).  Left unset, the ghost keeps the interior values
-  // and the fill counts passive_unset.  Ignored at an outflow.
+  // and the fill counts passive_unset.  At an outflow, read only under
+  // sustained backflow with Params::backflow_material.
   bool passives = false;
 #if NUM_ADV > 0
   amrex::Real adv[NUM_ADV] = {0.0};
@@ -371,15 +376,18 @@ enum : int {
                      // pressure is not anchored at all.  Inflow without T
                      // (T <= 0) or without a composition (Y summing to
                      // zero): the interior value was substituted, so nothing
-                     // holds the inlet temperature/composition.  Supersonic
+                     // holds the inlet temperature/composition (likewise an
+                     // outflow Target's T or Y under sustained backflow with
+                     // backflow_material).  Supersonic
                      // inflow without p: every characteristic is incoming, so
                      // the FULL state is required; the interior pressure was
                      // substituted, which makes the ghost depend on a domain
                      // it should be causally upstream of.  Set the missing
                      // field in bcnormal_nscbc.
-  passive_unset,     // an inflow Target left its passive scalars unset
-                     // (Target::passives): the interior values were kept, so
-                     // nothing about them enters through the inflow.
+  passive_unset,     // a Target left its passive scalars unset
+                     // (Target::passives) where gas enters -- an inflow, or an
+                     // outflow under backflow_material: the interior values
+                     // were kept, so nothing about them enters.
   structure,         // advisory, not a fallback: material (entropy-family)
                      // structure above 5% of rho per cell sat in an outflow
                      // boundary cell; the report then advises the flame
@@ -1117,6 +1125,9 @@ apply(
   // temperature and tangential velocity through a relaxation.
   amrex::Real rho_g = 0.0, T_g = 0.0, e_g = 0.0;
   amrex::Real Y_g[NUM_SPECIES];
+  // The reservoir's share of the lambda_0 content under sustained backflow
+  // at an outflow (Params::backflow_material); zero everywhere else.
+  amrex::Real w_rev = 0.0;
 
   if (outflow_face) {
     // Entropy invariant extrapolated like R_+; zero slope reduces to the
@@ -1201,25 +1212,32 @@ apply(
     // values just computed to the reservoir state the Target carries.  The
     // ramp starts where w_mat's band ends (outward Mach -1e-3) and is
     // complete by Mach -1e-2, so breathing reversals never feel it, and the
-    // acoustic side is untouched -- p_g stays the relaxation's.
-    if (prm.backflow_material && (u_out_N < 0.0) && (tgt.T > 0.0)) {
+    // acoustic side is untouched -- p_g stays the relaxation's.  The
+    // entering gas is treated as the inflow path treats it: a missing T or
+    // Y is counted (target_incomplete) and the frozen value stands in for
+    // it; the passives follow after packing (step 8).
+    if (prm.backflow_material && (u_out_N < 0.0)) {
       const amrex::Real m_lo = 1.0e-3, m_hi = 1.0e-2;
-      const amrex::Real w_rev = amrex::min<amrex::Real>(
+      w_rev = amrex::min<amrex::Real>(
         amrex::max<amrex::Real>((-mach - m_lo) / (m_hi - m_lo), 0.0), 1.0);
       if (w_rev > 0.0) {
-        amrex::Real Ysum_rev = 0.0;
-        for (int n = 0; n < NUM_SPECIES; n++) {
-          Y_g[n] = (1.0 - w_rev) * Y_g[n] +
-                   w_rev * amrex::max<amrex::Real>(tgt.Y[n], 0.0);
-          Ysum_rev += Y_g[n];
+        if (!T_tgt_ok) {
+          bump(Diag::target_incomplete);
         }
-        if (Ysum_rev > constants::very_small_num()) {
-          const amrex::Real inv = 1.0 / Ysum_rev;
-          for (amrex::Real& yg : Y_g) {
-            yg *= inv;
+        amrex::Real Y_t[NUM_SPECIES];
+        if (!normalize_Y(tgt.Y, Y_t)) {
+          for (int n = 0; n < NUM_SPECIES; n++) {
+            Y_t[n] = Y_g[n];
           }
+          bump(Diag::target_incomplete);
         }
-        T_g = (1.0 - w_rev) * T_g + w_rev * tgt.T;
+        // Both ends of the blend are normalised, so the result is too.
+        for (int n = 0; n < NUM_SPECIES; n++) {
+          Y_g[n] = (1.0 - w_rev) * Y_g[n] + w_rev * Y_t[n];
+        }
+        if (T_tgt_ok) {
+          T_g = (1.0 - w_rev) * T_g + w_rev * tgt.T;
+        }
         for (int d = 0; d < 3; d++) {
           if (d != idir) {
             u_g[d] = (1.0 - w_rev) * u_g[d] + w_rev * tgt.u[d];
@@ -1310,10 +1328,14 @@ apply(
 
   // ---- 8. Pack and sanitise ---------------------------------------------
   pack_ghost(rho_g, u_g, e_g, T_g, Y_g, s_N, s_ghost);
-  if (!outflow_face) {
+  // Passives enter with the Target's share of the lambda_0 content: w_tgt at
+  // an inflow, w_rev under sustained backflow at an outflow (zero otherwise:
+  // they leave, and pack_ghost's interior values are right).
+  const amrex::Real w_pass = outflow_face ? w_rev : w_tgt;
+  if (w_pass > 0.0) {
     if (tgt.passives) {
-      inflow_passives(tgt, w_tgt, s_ghost);
-    } else if ((NUM_ADV + NUM_AUX + NUM_LIN > 0) && (w_tgt > 0.0)) {
+      inflow_passives(tgt, w_pass, s_ghost);
+    } else if (NUM_ADV + NUM_AUX + NUM_LIN > 0) {
       bump(Diag::passive_unset);
     }
   }

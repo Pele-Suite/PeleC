@@ -186,8 +186,10 @@ bc_nscbc_extrap_material    bool          false
 # held in recirculation feeds the domain its own exhaust; with it, the
 # entering gas carries the reservoir state.
 # Breathing reversals (|M| << 1e-3 at the face) never leave the frozen
-# closure either way.  Requires the problem's outflow Target to supply T > 0
-# (and Y); inert otherwise.  Default false.
+# closure either way.  Requires the problem's outflow Target to supply T and
+# Y, and the passives if the problem carries any; a missing one is counted
+# in the fill report and the frozen interior value stands in.  An unset
+# tangential velocity is a reservoir at rest.  Default false.
 bc_nscbc_backflow_material  bool          false
 
 
