@@ -878,23 +878,30 @@ PeleC::nscbc_check_periodic_wrap()
   // into an O(1) relative one.  Momentum components share the momentum-vector
   // scale and species densities share the density scale, so a trace species or
   // a stagnant velocity component is measured against the flow it sits in.
+  // All three momentum components are grouped (UMZ is carried in 2-D too, and
+  // is zero there).  A component that is zero over the whole field (an
+  // unused passive, say) has no scale of its own: it is measured against
+  // the density, since every passive is stored as rho * phi.  Without that,
+  // its scale fell to DBL_MIN and any roundoff in it failed the check.
   amrex::Vector<amrex::Real> h_scale(NVAR);
   for (int n = 0; n < NVAR; n++) {
     h_scale[n] = S.norminf(n, ng);
   }
   amrex::Real mom_scale = 0.0;
-  for (int n = UMX; n < UMX + AMREX_SPACEDIM; n++) {
+  for (int n = UMX; n <= UMZ; n++) {
     mom_scale = amrex::max<amrex::Real>(mom_scale, h_scale[n]);
   }
-  const amrex::Real rho_scale = h_scale[URHO];
-  for (int n = UMX; n < UMX + AMREX_SPACEDIM; n++) {
+  const amrex::Real rho_scale = amrex::max<amrex::Real>(h_scale[URHO], tiny);
+  for (int n = UMX; n <= UMZ; n++) {
     h_scale[n] = mom_scale;
   }
   for (int n = UFS; n < UFS + NUM_SPECIES; n++) {
     h_scale[n] = rho_scale;
   }
   for (int n = 0; n < NVAR; n++) {
-    h_scale[n] = amrex::max<amrex::Real>(h_scale[n], tiny);
+    if (!(h_scale[n] > 0.0)) {
+      h_scale[n] = rho_scale;
+    }
   }
   amrex::Gpu::DeviceVector<amrex::Real> d_scale(NVAR);
   amrex::Gpu::copy(
