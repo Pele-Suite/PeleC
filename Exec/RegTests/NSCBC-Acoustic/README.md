@@ -309,9 +309,11 @@ improved with it (single-EMA invariant: I_in 0.970, NDNR 0.087% / 1.24%,
 problem because it differences across the stencil at one instant; the
 register differences across time.
 
-**Determinism.** Straight-through vs checkpoint+restart (σ = 16 NDNR, split
-at step 400 of 800) is bit-identical; the registers ride in the checkpoint
-as `NSCBCRegisters`. Decomposition: n1 vs n6 of the same MPI binary is
+**Determinism** (re-measured 2026-12-01 with the whole register store
+replicated). Straight-through vs checkpoint+restart (σ = 16 NDNR, 400×64,
+split at step 400 of 800) is bit-identical, restarting on the same rank
+count (n4) and on a different one (n4 → n3, which moves band-cell
+ownership); the registers ride in the checkpoint as `NSCBCRegisters`. Decomposition: n1 vs n6 of the same MPI binary is
 bit-identical on every state field, including a 400×64 grid whose
 `max_grid_size=32` splits the register faces tangentially across ranks, and
 so is a 2-D radial pulse on 16 boxes with every face characteristic (n1 vs

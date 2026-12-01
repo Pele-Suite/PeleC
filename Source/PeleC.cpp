@@ -351,6 +351,13 @@ PeleC::read_params()
     }
   }
 
+  // The boundary registers compose the characteristic fill's Target; with
+  // the treatment off there is nothing for them to act on.
+  if (!bc_nscbc && (bc_nscbc_nri || bc_nscbc_ndnr)) {
+    amrex::Abort(
+      "pelec.bc_nscbc_nri / pelec.bc_nscbc_ndnr require pelec.bc_nscbc = 1: "
+      "the boundary registers act through the characteristic fill.");
+  }
   if (bc_nscbc) {
     nscbc_init_diagnostics();
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
@@ -375,6 +382,15 @@ PeleC::read_params()
           "pelec.bc_nscbc_beta_s < 1 is not available with the GammaLaw EOS, "
           "which has no reaction rate.");
       }
+    }
+    // NDNR acts through the outflow relaxation K (p - p_tgt); the far-field
+    // pin has no relaxation, and pinning to p_tgt + dp_ac instead would put
+    // the outgoing wave back into the incoming one.
+    if (bc_nscbc_ndnr && bc_nscbc_pin_farfield) {
+      amrex::Abort(
+        "pelec.bc_nscbc_ndnr = 1 is not available with "
+        "pelec.bc_nscbc_pin_farfield = 1: NDNR modifies the outflow "
+        "relaxation, which the far-field pin replaces.");
     }
     // The treatment only ever acts on ext_dir faces, i.e. Hard/UserBC.
     bool any_ext_dir = false;
