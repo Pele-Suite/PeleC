@@ -1181,13 +1181,219 @@ check_fallbacks()
     "covered cells in stencil -> order degraded, no FPE",
     "counted, state finite");
 
-  // fully covered boundary cell
-  pc_nscbc::apply(body, body, body, 3, dx, 0, -1, 1, out, prm, sg, diag);
-  finite = true;
-  for (int v = 0; v < NVAR; v++) {
-    finite = finite && std::isfinite(sg[v]);
+  // fully covered boundary cell: apply() declines (returns false) and leaves
+  // the ghost untouched for the caller's ordinary fill.  sg is pre-filled
+  // with a sentinel, so a write of ANY value -- finite or not -- fails.
+  {
+    const Real sentinel = 12345.0;
+    for (int v = 0; v < NVAR; v++) {
+      sg[v] = sentinel;
+    }
+    const amrex::Long b0 = diag[pc_nscbc::Diag::body_state];
+    const bool wrote =
+      pc_nscbc::apply(body, body, body, 3, dx, 0, -1, 1, out, prm, sg, diag);
+    bool untouched = true;
+    for (int v = 0; v < NVAR; v++) {
+      untouched = untouched && (sg[v] == sentinel);
+    }
+    check(
+      !wrote && untouched && (diag[pc_nscbc::Diag::body_state] == b0 + 1),
+      "covered boundary cell -> declined, ghost untouched",
+      wrote ? "apply() returned true" : "returned false, counted");
   }
-  check(finite, "covered boundary cell -> finite fallback", "state finite");
+
+  // Incomplete Targets: each missing field is counted (target_incomplete)
+  // and the interior value stands in for it.  Hi face (sgn = -1), uniform
+  // subsonic interior, so the stand-in is exactly the interior state.
+  // (stencil_short is counted by PeleC's fill loop, not by apply(), so it
+  // cannot be exercised here.)
+  auto finite_state = [](const Real* g) {
+    bool ok = true;
+    for (int v = 0; v < NVAR; v++) {
+      ok = ok && std::isfinite(g[v]);
+    }
+    return ok;
+  };
+  const Real u_sub = 3.0e3;
+  auto incomplete = [&](Real u, pc_nscbc::Target const& t, Real* g) {
+    const amrex::Long n0 = diag[pc_nscbc::Diag::target_incomplete];
+    set_state(sN, rho, u, cs.T0, Y);
+    pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, t, prm, g, diag);
+    return diag[pc_nscbc::Diag::target_incomplete] - n0;
+  };
+  auto y_dev = [&](const Real* g, const Real* Yref) {
+    const pc_nscbc::CellPrim q = pc_nscbc::cell_primitives(g);
+    Real d = 0.0;
+    for (int k = 0; k < NUM_SPECIES; k++) {
+      d = amrex::max<Real>(d, std::abs(q.Y[k] - Yref[k]));
+    }
+    return d;
+  };
+  {
+    char buf[200];
+    pc_nscbc::Target t;
+    t.type = pc_nscbc::Type::outflow; // p left unset
+    const amrex::Long dn = incomplete(u_sub, t, sg);
+    const pc_nscbc::CellPrim q = pc_nscbc::cell_primitives(sg);
+    std::snprintf(
+      buf, sizeof(buf), "counted %lld; ghost p %.6g (interior %.6g)",
+      static_cast<long long>(dn), q.p, cs.p0);
+    check(
+      (dn == 1) && finite_state(sg) && (std::abs(q.p - cs.p0) < 1.0e-6 * cs.p0),
+      "outflow without Target.p -> counted, interior p", buf);
+  }
+  {
+    char buf[200];
+    pc_nscbc::Target t;
+    t.type = pc_nscbc::Type::inflow; // T left unset
+    t.u[0] = -u_sub;
+    for (int k = 0; k < NUM_SPECIES; k++) {
+      t.Y[k] = Y[k];
+    }
+    const amrex::Long dn = incomplete(-u_sub, t, sg);
+    const pc_nscbc::CellPrim q = pc_nscbc::cell_primitives(sg);
+    std::snprintf(
+      buf, sizeof(buf), "counted %lld; ghost T %.6g (interior %.6g)",
+      static_cast<long long>(dn), q.T, cs.T0);
+    check(
+      (dn == 1) && finite_state(sg) && (std::abs(q.T - cs.T0) < 1.0e-6 * cs.T0),
+      "inflow without Target.T -> counted, interior T", buf);
+  }
+  {
+    char buf[200];
+    pc_nscbc::Target t;
+    t.type = pc_nscbc::Type::inflow; // Y left unset (sums to zero)
+    t.u[0] = -u_sub;
+    t.T = cs.T0;
+    const amrex::Long dn = incomplete(-u_sub, t, sg);
+    const Real dY = y_dev(sg, Y);
+    std::snprintf(
+      buf, sizeof(buf), "counted %lld; max |Y_ghost - Y_interior| %.2e",
+      static_cast<long long>(dn), dY);
+    check(
+      (dn == 1) && finite_state(sg) && (dY < 1.0e-12),
+      "inflow without Target.Y -> counted, interior Y", buf);
+  }
+
+  // Sustained backflow at an outflow with backflow_material: firm reversal
+  // (outward Mach about -0.09, past the ramp's 1e-2) takes the full
+  // reservoir state from the Target; a missing T or Y is counted and the
+  // frozen interior value stands in, as at an inflow.
+  {
+    pc_nscbc::Params pbf = prm;
+    pbf.backflow_material = true;
+    const Real T_res = 400.0;
+    auto backflow = [&](pc_nscbc::Target const& t, Real* g) {
+      const amrex::Long n0 = diag[pc_nscbc::Diag::target_incomplete];
+      set_state(sN, rho, -u_sub, cs.T0, Y);
+      pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, t, pbf, g, diag);
+      return diag[pc_nscbc::Diag::target_incomplete] - n0;
+    };
+    char buf[200];
+    pc_nscbc::Target t = out;
+    t.T = T_res;
+    for (int k = 0; k < NUM_SPECIES; k++) {
+      t.Y[k] = Y[k];
+    }
+    amrex::Long dn = backflow(t, sg);
+    pc_nscbc::CellPrim q = pc_nscbc::cell_primitives(sg);
+    std::snprintf(
+      buf, sizeof(buf), "counted %lld; ghost T %.6g (reservoir %.6g)",
+      static_cast<long long>(dn), q.T, T_res);
+    check(
+      (dn == 0) && finite_state(sg) && (std::abs(q.T - T_res) < 1.0e-6 * T_res),
+      "backflow_material, full Target -> reservoir T", buf);
+
+    t.T = 0.0;
+    dn = backflow(t, sg);
+    q = pc_nscbc::cell_primitives(sg);
+    std::snprintf(
+      buf, sizeof(buf), "counted %lld; ghost T %.6g (interior %.6g)",
+      static_cast<long long>(dn), q.T, cs.T0);
+    check(
+      (dn == 1) && finite_state(sg) && (std::abs(q.T - cs.T0) < 1.0e-6 * cs.T0),
+      "backflow_material without T -> counted, frozen T", buf);
+
+    t.T = T_res;
+    for (int k = 0; k < NUM_SPECIES; k++) {
+      t.Y[k] = 0.0;
+    }
+    dn = backflow(t, sg);
+    const Real dY = y_dev(sg, Y);
+    std::snprintf(
+      buf, sizeof(buf), "counted %lld; max |Y_ghost - Y_interior| %.2e",
+      static_cast<long long>(dn), dY);
+    check(
+      (dn == 1) && finite_state(sg) && (dY < 1.0e-12),
+      "backflow_material without Y -> counted, frozen Y", buf);
+
+#if NUM_ADV > 0
+    // Passives enter with the reservoir: unset they are counted
+    // (passive_unset) and the interior's kept; set, they are imposed.
+    for (int k = 0; k < NUM_SPECIES; k++) {
+      t.Y[k] = Y[k];
+    }
+    const amrex::Long p0 = diag[pc_nscbc::Diag::passive_unset];
+    backflow(t, sg);
+    const amrex::Long dp_unset = diag[pc_nscbc::Diag::passive_unset] - p0;
+    t.passives = true;
+    for (int k = 0; k < NUM_ADV; k++) {
+      t.adv[k] = 0.7;
+    }
+    backflow(t, sg);
+    const amrex::Long dp_set = diag[pc_nscbc::Diag::passive_unset] - p0;
+    Real dadv = 0.0;
+    for (int k = 0; k < NUM_ADV; k++) {
+      dadv = amrex::max<Real>(dadv, std::abs(sg[UFA + k] / sg[URHO] - 0.7));
+    }
+    std::snprintf(
+      buf, sizeof(buf),
+      "unset counted %lld, set counted %lld; |adv - 0.7| %.2e",
+      static_cast<long long>(dp_unset),
+      static_cast<long long>(dp_set - dp_unset), dadv);
+    check(
+      (dp_unset == 1) && (dp_set == 1) && (dadv < 1.0e-12),
+      "backflow_material passives -> counted / imposed", buf);
+#endif
+  }
+
+#if NUM_ADV > 0
+  // Supersonic inflow: the passives are part of the full state.  Unset,
+  // counted (passive_unset) and the interior's kept; set, imposed exactly.
+  {
+    char buf[200];
+    pc_nscbc::Target t;
+    t.type = pc_nscbc::Type::inflow;
+    t.p = 1.2 * cs.p0;
+    t.T = 400.0;
+    t.u[0] = -8.0e4;
+    for (int k = 0; k < NUM_SPECIES; k++) {
+      t.Y[k] = Y[k];
+    }
+    set_state(sN, rho, -8.0e4, cs.T0, Y);
+    const amrex::Long p0 = diag[pc_nscbc::Diag::passive_unset];
+    pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, t, prm, sg, diag);
+    const amrex::Long dp_unset = diag[pc_nscbc::Diag::passive_unset] - p0;
+    t.passives = true;
+    for (int k = 0; k < NUM_ADV; k++) {
+      t.adv[k] = 0.7;
+    }
+    pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, t, prm, sg, diag);
+    const amrex::Long dp_set = diag[pc_nscbc::Diag::passive_unset] - p0;
+    Real dadv = 0.0;
+    for (int k = 0; k < NUM_ADV; k++) {
+      dadv = amrex::max<Real>(dadv, std::abs(sg[UFA + k] / sg[URHO] - 0.7));
+    }
+    std::snprintf(
+      buf, sizeof(buf),
+      "unset counted %lld, set counted %lld; |adv - 0.7| %.2e",
+      static_cast<long long>(dp_unset),
+      static_cast<long long>(dp_set - dp_unset), dadv);
+    check(
+      (dp_unset == 1) && (dp_set == 1) && (dadv < 1.0e-12),
+      "supersonic inflow passives -> counted / imposed", buf);
+  }
+#endif
 }
 
 // C13: the outflow closure must be CONTINUOUS through u_out = 0, and a

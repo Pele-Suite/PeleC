@@ -25,16 +25,16 @@ to exercise check C7, which is skipped otherwise:
 
 ```sh
 cmake -S . -B build_lidryer -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer
-cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 68/68 (air: 64/64)
+cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 74/74 (air: 70/70)
 ```
 
 Two further build axes, both run in CI (the `NSCBC-Driver` job):
 
 ```sh
-cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 65/65: pack_ghost's
+cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 73/73: pack_ghost's
 cmake --build build_adv && ./build_adv/nscbc1d              # passive-scalar path
 cmake -S . -B build_srk -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer -DPELE_EOS=SRK
-cmake --build build_srk && ./build_srk/nscbc1d              # 47/47 static checks
+cmake --build build_srk && ./build_srk/nscbc1d              # 53/53 static checks
 ```
 
 The SRK build is the EOS-portability claim made checkable: the kernel keeps
@@ -71,7 +71,7 @@ relationships rather than on hard-coded numbers.
 | **C3** | Outflow *extrapolates* composition rather than imposing it; inflow imposes it exactly; `Σ Y = 1` and `UEDEN = UEINT + KE` hold to round-off | Species over-specification at outflow (the legacy defect), or a broken state identity |
 | **C4** | Acoustic reflection of a pressure pulse: below 1% at σ=0.25, essentially zero at σ=0, and 2nd-order extrapolation no worse than 1st | The extrapolation or the invariant algebra is wrong |
 | **C5** | The relaxation is a **rate**: grid-independent, and equal to `K = σ(1−M²)c/L` | The parameterisation has drifted to a value-blend, whose effective rate scales as `c/Δx` and therefore doubles when the mesh does |
-| **C6** | Supersonic, reversed-flow and EB-body-state fallbacks each return a finite physical state and increment their counter; a supersonic INFLOW without `Target.p` is a counted substitution (`target_incomplete`) and with it an exact full-state imposition | A silent fallback — i.e. a bug that will not be found in production; or a supersonic inflow quietly borrowing pressure from a domain it should be causally upstream of |
+| **C6** | Supersonic, reversed-flow and covered-stencil fallbacks each return a finite physical state and increment their counter. A fully covered boundary cell is *declined*: `apply()` returns false, counts `body_state` and leaves the ghost untouched for the caller. Every incomplete Target is a counted substitution (`target_incomplete`) with the interior value standing in: an outflow without `p`, an inflow without `T` or with `Y` summing to zero, a supersonic inflow without `p`; with `p` a supersonic inflow is an exact full-state imposition. Under `backflow_material`, a firmly reversed outflow takes the reservoir T from a complete Target, and a missing T or Y is counted with the frozen value kept. In a passive-scalar build, unset passives on a supersonic inflow or a backflowing outflow count `passive_unset`, and set ones are imposed. (`stencil_short` is counted by PeleC's fill loop, not by `apply()`, so the driver cannot reach it.) | A silent fallback — i.e. a bug that will not be found in production; a declined cell written anyway; or a ghost quietly borrowing a value from a domain it should be causally upstream of |
 | **C7** | The closed-form reaction source `dp/dt|_react` matches a directional finite difference along the reaction path, converging as τ→0; chemistry conserves mass; a cold state gives zero | The thermodynamics of `reaction_dpdt()` is wrong. Skipped automatically when the mechanism has no reactions |
 | **C8** | On a flame-like temperature ramp the entropy closure's ghost overstates the face temperature gradient by 40%; `extrap_temperature` reproduces the ramp exactly and still returns a uniform state to round-off | The diffusion operator reads these ghosts, so this is the conductive heat flux leaving the domain being wrong |
 | **C9** | (a) Extrapolating `R₊` across a normal velocity gradient manufactures ghost pressure `½ρc·ℓ·δu`, exactly, and order 1 gives exactly zero. With `extrap_material`, on the mass-conserving form of the same ramp, the bias vanishes while the ghost keeps the full `du/dn`. (b) A heat band at the boundary produces a σ-suppressed offset that the order control shows is *not* the extrapolation — reported, not gated | The ghost-pressure bias mechanism, isolated. (b) failing to isolate it dynamically is why C10 and C11 exist |
