@@ -20,17 +20,13 @@ jobs:
       # gh cache list
       actions: read
       contents: read
-    # The fork until PelePhysics#740 merges: Actions cannot load a workflow
-    # at a commit that only a fork's branch has.
-    uses: ThomasHowarth/PelePhysics/.github/workflows/keep-caches.yml@98df94773b1a623d91aa098b25a21a43acc83416
+    uses: Pele-Suite/PelePhysics/.github/workflows/keep-caches.yml@8970075460b81931c72cc138264d618131f12afe
   # CPU-CMake's MetaPhysicL and MASA install
   KeepMASA:
     permissions:
       actions: read
       contents: read
-    # The fork until PelePhysics#740 merges: Actions cannot load a workflow
-    # at a commit that only a fork's branch has.
-    uses: ThomasHowarth/PelePhysics/.github/workflows/keep-caches.yml@98df94773b1a623d91aa098b25a21a43acc83416
+    uses: Pele-Suite/PelePhysics/.github/workflows/keep-caches.yml@8970075460b81931c72cc138264d618131f12afe
     with:
       key-prefix: masa-
       path: ~/.cache/masa-install

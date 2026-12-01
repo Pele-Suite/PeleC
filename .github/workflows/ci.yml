@@ -48,9 +48,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # The fork until PelePhysics#740 merges: Actions cannot load a workflow
-    # at a commit that only a fork's branch has.
-    uses: ThomasHowarth/PelePhysics/.github/workflows/detect-changes.yml@98df94773b1a623d91aa098b25a21a43acc83416
+    uses: Pele-Suite/PelePhysics/.github/workflows/detect-changes.yml@8970075460b81931c72cc138264d618131f12afe
 
   Formatting:
     needs: Detect-Changes
