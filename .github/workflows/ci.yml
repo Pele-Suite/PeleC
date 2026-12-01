@@ -366,10 +366,15 @@ jobs:
         run: |
           # Development is checked out over this work tree, so the reference
           # build sits next to it exactly as development's own build does and,
-          # with CCACHE_BASEDIR, hits development's cache entries. Keep
-          # PelePhysics' target helper, which development's submodule may not
-          # have.
-          cp ${{github.workspace}}/Submodules/PelePhysics/.github/scripts/ctest_targets.py ${{runner.temp}}/
+          # with CCACHE_BASEDIR, hits development's cache entries. Keep this
+          # PR's PelePhysics CI scripts (ctest_targets.py, count_warnings.sh)
+          # for the steps after the checkout: development's submodule may not
+          # have them, or have older ones. The problem matchers go with them,
+          # as count_warnings.sh finds gcc.json next to its own directory.
+          mkdir -p ${{runner.temp}}/pelephysics-ci
+          cp -R ${{github.workspace}}/Submodules/PelePhysics/.github/scripts \
+            ${{github.workspace}}/Submodules/PelePhysics/.github/problem-matchers \
+            ${{runner.temp}}/pelephysics-ci/
           git fetch --depth=1 https://github.com/Pele-Suite/PeleC.git development
           git checkout FETCH_HEAD
           git submodule update --recursive --depth=1
@@ -403,7 +408,7 @@ jobs:
           # The reference build only produces plotfiles for the comparison:
           # build just the executables its tests run.
           BUILD_DIR=${{runner.workspace}}/build-reference
-          TARGETS=$(python3 ${{runner.temp}}/ctest_targets.py ${BUILD_DIR} ${CTEST_ARGS}) \
+          TARGETS=$(python3 ${{runner.temp}}/pelephysics-ci/scripts/ctest_targets.py ${BUILD_DIR} ${CTEST_ARGS}) \
             || { echo "::warning::could not list the test targets, building all"; TARGETS=""; }
           echo "Building: ${TARGETS:-all targets}"
           cmake --build ${BUILD_DIR} --parallel ${{env.NPROCS}} ${TARGETS:+--target ${TARGETS}}
@@ -417,7 +422,12 @@ jobs:
       # its cache (as in PelePhysics' CI), and also after a failed build.
       - name: Report
         if: ${{ !cancelled() }}
-        run: ${COUNT_WARNINGS} ${{runner.workspace}}/build-output.txt
+        run: |
+          # After Checkout Reference Version, the submodule is development's:
+          # use the copy of this PR's script taken before it.
+          COPY=${{runner.temp}}/pelephysics-ci/scripts/count_warnings.sh
+          if [ -e "${COPY}" ]; then COUNT_WARNINGS=${COPY}; fi
+          ${COUNT_WARNINGS} ${{runner.workspace}}/build-output.txt
 
   CPU-CMake-SINGLE:
     needs: Formatting
