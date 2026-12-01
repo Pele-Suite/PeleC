@@ -208,12 +208,6 @@ amrex_probinit(
   pp.query("wrinkle_k", PeleC::h_prob_parm_device->wrinkle_k);
   pp.query("pmf_flame_loc", PeleC::h_prob_parm_device->pmf_flame_loc);
   pp.query("pmf_datafile", pmf_datafile);
-  amrex::Vector<amrex::Real> local_L(AMREX_SPACEDIM, -1);
-  pp.queryarr("L", local_L, 0, AMREX_SPACEDIM);
-  for (int i = 0; i < AMREX_SPACEDIM; i++) {
-    PeleC::h_prob_parm_device->L[i] =
-      (local_L[i] == -1.0) ? probhi[i] - problo[i] : local_L[i];
-  }
 
   read_pmf(pmf_datafile);
 
@@ -223,6 +217,8 @@ amrex_probinit(
   // Column 1 of the profile is velocity; point 0 is the fresh inlet.
   pp_d->s_L = PeleC::prob_parm_host->h_pmf_Y[1 * pp_d->pmf_N + 0];
   pp_d->u_in = pp_d->u_ratio * pp_d->s_L;
+  // L is the domain extent (the sheet position and the wrinkle wavenumber
+  // are fractions of it), not an input.
   for (int i = 0; i < AMREX_SPACEDIM; i++) {
     pp_d->L[i] = probhi[i] - problo[i];
   }

@@ -82,11 +82,13 @@ printed digit as before the conversion.
 
 The planar pulse again, but with `NoSlipWall` above and below instead of
 periodic — so the characteristic outflow at x-hi meets a wall at two
-corners, and the fill's tangential stencils clamp at the wall-adjacent rows.
+corners, and the fill mirrors its tangential stencil rows across the walls
+(reflect_odd components negated).
 The pulse is uniform in y and carries no v, so the exact solution stays
 y-uniform through the crossing: any y-structure in the residual, and any v
 anywhere, is corner-manufactured, with no reference solution needed.
-Measured (2026-08-25, unified reversal closure): upstream-half residual
+Measured (2026-08-25, unified reversal closure; re-measured 2026-12-01 with
+the wall rows mirrored, unchanged): upstream-half residual
 R = 0.752% — identical to the periodic-y baseline to the third digit — with
 y-structure 0.0000% of the incident amplitude and max|v| 0.000% of the
 incident velocity. The corner is invisible.
@@ -150,20 +152,21 @@ here the on-face artefact is small (0.744%, +0.1 dyn/cm²); nothing
 guarantees that at higher ratios or oblique incidence.
 
 `nscbc-acoustic-eb.inp` seats an EB solid inside the fill's stencil at the
-outflow. It found two things: PeleC's *default* body state is a sampled
-fluid state the fill cannot detect (the counter read zero with a solid in
-the stencil — the silent fallback the counters exist to prevent), so
-`bc_nscbc` with EB geometry now *requires* `pelec.eb_zero_body_state = 1`
-and aborts otherwise; and a body cutting the domain face itself NaNs under
-the characteristic *and* the hard boundary — a pre-existing PeleC
-EB-at-domain-boundary limitation. With the flag set, the run counts ~56000
-body-state stencil degradations and completes cleanly.
+outflow. PeleC's *default* body state is a sampled fluid state that no test
+on the data could tell from interior data, so the fill finds covered stencil
+cells from the EB geometry instead; `pelec.eb_zero_body_state` plays no part
+(the fluid solution is bit-identical with it on or off). The run counts
+179312 covered-stencil degradations (`EB covered stencil` in the fill
+report) and completes cleanly. A body cutting the domain face itself NaNs
+under the characteristic *and* the hard boundary — a pre-existing PeleC
+EB-at-domain-boundary limitation.
 
 ### Two things this case turned up
 
-**The flow-reversal path is not hypothetical.** Running with
-`pelec.sum_interval > 0`, the counters read zero everywhere until the pulse
-leaves and then report `flow reversal 11456` in a 40-step window. That is
+**The flow-reversal path is not hypothetical.** The fill report (printed at
+least every 100 coarse steps and at the end of the run, whatever
+`pelec.sum_interval` says) reads zero everywhere until the pulse leaves and
+then reported `flow reversal 11456` in a 40-step window. That is
 correct physics, not a bug: the rarefaction behind an outgoing spherical wave
 pulls the pressure below ambient and draws gas back in through faces configured
 as outflows. Under the unified reversal closure (no dedicated branch:

@@ -75,8 +75,8 @@ tables are in the git history. The recipe rows reproduce to the digit
 −507/568/638 and −522/582/646) — never-reversing histories are bit-identical
 across the closure changes, measured end-to-end. The failure-mode rows all
 read HIGHER than under the soft closure (+14–22%). The reversal counter
-(run with `pelec.sum_interval` set — this inp defaults it to −1, so counters
-are silent unless you ask) shows why: in the σ = 1, eT = 0, β_s = 1 row the
+(the fill report prints at least every 100 coarse steps and at the end of
+the run, whatever `pelec.sum_interval` says) shows why: in the σ = 1, eT = 0, β_s = 1 row the
 ENTIRE outflow face is in reversal essentially every fill (12,800 per
 25-step report = 64 rows × 4 layers × 2 stages × 25) — the piled-up ramp,
 ~2400 dyn/cm² against a 45.6 cm/s stream, stalls and reverses the
@@ -225,7 +225,8 @@ wisdom into a number. If you must put one there:
   transparency is not.
 * Set `bc_nscbc_beta = 0.5`. It is a free 10%.
 * Leave `bc_nscbc_order = 2`.
-* Run with `pelec.sum_interval > 0` at least once and read the fallback line.
+* Read the `NSCBC fallbacks` line (printed at least every 100 coarse steps
+  and at the end of the run, only when something counted).
   A `reaction source dropped` or `transverse dropped` count means a dial is
   silently doing nothing.
 

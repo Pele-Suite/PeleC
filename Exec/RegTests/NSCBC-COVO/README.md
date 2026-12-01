@@ -23,8 +23,10 @@ transverse stencil is assembled too. Expect a line like
   pairs agree to 2e-4 (boundary-row density spread S)
 ```
 
-with a small mismatch — the clamped tangential stencil's measured residual
-under amrex's corner-strip protocol, O(1e-4) here and up to 1.6e-3 with a
+with a small mismatch — the normal stencil row is read in place across the
+periodic direction, but the transverse terms' tangential neighbours are
+clamped into the domain and the FAB, which leaves a residual under amrex's
+corner-strip protocol: O(1e-4) here and up to 1.6e-3 with a
 flame front on the seam corner — and a spread that is *not* zero. The gate
 aborts only above 1e-2: a broken stencil (a naive wrap measures 2.2e-2 here)
 fails outright, while the protocol residual passes and
@@ -32,9 +34,8 @@ is *reported*. A zero spread means the check passed vacuously and gated
 nothing, which is what `nscbc-covo.inp` and `nscbc-acoustic.inp` do: their
 states are uniform along the periodic direction near the seam. The shipped
 file gates the inflow face; a second run with `prob.centre = 1.0 0.0` puts
-the vortex on the outflow corner and gates that face. The stencil-design
-history — clamp vs wrap vs strip-consistent band, and why simplicity chose
-the clamp — is in the comment above the stencil in `Source/BCfill.cpp`.
+the vortex on the outflow corner and gates that face. The stencil design is
+described in the comments above the stencil in `Source/BCfill.cpp`.
 
 ---
 
@@ -102,14 +103,14 @@ This is the test that shows the current implementation's limit honestly.
 | NSCBC, **β = 0.5** | **0.0176** | **3.8×** |
 | NSCBC, β = 0.35 | 0.0187 | 4.0× |
 | NSCBC, β = 0.2 (constant) | 0.0325 | 6.9× |
-| NSCBC, β < 0 (pointwise local Mach) | 0.0754 | 16.1× |
+| NSCBC, β < 0 (outward-normal Mach \|u_n\|/c) | 0.0754 | 16.1× |
 | NSCBC, β = 0 (full transverse) | 3.51 | unstable (772×) |
 
 (The Phase-0 re-sweep, run after the reaction-source and periodic-seam fixes,
 reproduces every β row above to the digit — the inert 2-D baselines did not
 move — and separates two things an earlier row conflated: a **constant**
-β = 0.2 measures 6.9×, better than β = 1, while the legacy **pointwise
-local-Mach** convention measures 16.1×. The convention's fault is not its
+β = 0.2 measures 6.9×, better than β = 1, while **β < 0** (β set point by
+point to the outward-normal Mach number |u_n|/c) measures 16.1×. The convention's fault is not its
 value but its wobble: the vortex's own swirl modulates M and therefore the
 correction, point by point, as the structure crosses.)
 
@@ -138,8 +139,8 @@ boundary. That is the term the dial sweep was pointing at.
 **But the response to β is sharply asymmetric.** Too little correction costs a
 factor of a few; too much is catastrophic — β = 0 goes unstable: the
 boundary turns supersonic and the pressure swings by 70% of ambient, 772× the
-floor (an earlier code state measured 132×) — and a *pointwise-varying* β (the
-local-Mach convention) is
+floor (an earlier code state measured 132×) — and a *pointwise-varying* β (β < 0,
+the outward-normal Mach number) is
 worse than no transverse terms at all. That asymmetry is why the shipped
 default is β = 1 rather than the optimum. A wrong β is far more dangerous than
 an absent one.

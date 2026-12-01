@@ -2,17 +2,15 @@
 # stencil: a rectangular body whose downstream edge sits half a cell from
 # the outflow face, so the middle stencil cell of the boundary points behind
 # it is fully covered.  This is the production form of check C6's synthetic
-# body-state test, and it is the case that FOUND the mandatory
-# eb_zero_body_state coupling:
+# body-state test:
 #
-#   * PeleC's default in-simulation body state is a SAMPLED FLUID state
-#     (define_body_state picks the first regular cell), which the fill
-#     cannot distinguish from interior data -- the body-state counter read
-#     exactly zero with a solid seated in the stencil, which is the silent
-#     fallback the counters exist to prevent.  bc_nscbc therefore requires
-#     pelec.eb_zero_body_state = 1 with EB geometry (fatal otherwise), and
-#     with it this run counts ~56000 body-state stencil degradations and
-#     completes cleanly.
+#   * The fill finds covered stencil cells from the EB geometry (a mask of
+#     the boundary band), not from the data -- PeleC's default body state is
+#     a sampled fluid state that no test on the data could tell from
+#     interior data.  This run counts 179312 covered-stencil degradations
+#     ("EB covered stencil" in the fill report) and completes cleanly;
+#     pelec.eb_zero_body_state plays no part (the fluid solution is
+#     bit-identical with it on or off).
 #   * A body CUTTING the domain face itself NaNs on the first step with the
 #     characteristic treatment AND with the hard boundary -- a pre-existing
 #     PeleC EB-at-domain-boundary limitation, not an NSCBC one.  Keep solids
@@ -40,8 +38,6 @@ pelec.bc_nscbc       = 1
 pelec.bc_nscbc_sigma = 0.25
 pelec.bc_nscbc_order = 2
 
-# Mandatory with bc_nscbc + EB; see the header comment.
-pelec.eb_zero_body_state = 1
 
 eb2.geom_type = "box"
 eb2.box_lo = 9.90 0.20
@@ -62,11 +58,6 @@ pelec.init_shrink = 1.0
 pelec.change_max = 1.05
 pelec.dt_cutoff = 5.e-20
 pelec.v = 1
-# No volume sums: with eb_zero_body_state = 1 the covered cells are exact
-# zeros, and the velocity derives behind volWgtSum divide by that zero
-# density -- benign untrapped, fatal under the CI's FPE trapping.  The
-# NSCBC counters report on their own default cadence regardless.
-pelec.sum_interval = -1
 amr.v = 1
 
 amr.n_cell   = 400 24

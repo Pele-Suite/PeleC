@@ -39,8 +39,10 @@ make -j TPL && make -j             # or the CMake build; LiDryer / Fuego / Simpl
 ```
 
 `prob.pmf_datafile` is CWD-relative — always pass an absolute path. For MPI
-builds set `USE_MPI = TRUE` (GNUmake) and run under `mpiexec`; the case is
-bit-identical across decompositions like every case in this suite.
+builds set `USE_MPI = TRUE` (GNUmake) and run under `mpiexec`. Results are
+not guaranteed bit-identical across decompositions: where a grid leaves
+fewer than three interior cells along a face normal, the fill shortens its
+stencil (counted as `short stencil` in the fill report).
 
 Cost model (measured at the shipped scale, serial Apple M-class core):
 dt ≈ 6.7×10⁻⁸ s, ~120k steps to `stop_time = 8 ms`, ≈ 2×10⁵ cell-steps/s —
@@ -139,16 +141,15 @@ Both use one registered geometry (`eb2.geom_type = "nscbc-chamber-box"`,
 built in `prob.cpp` from `prob.chamber_*`/`prob.baffle_*`; the ignition
 kernel follows the EB closed end via `prob.kernel_x`). The whole chamber,
 closed end included, is interior EB — nothing touches a domain face, which
-is the documented EB-at-domain-boundary NaN limitation — and
-`pelec.eb_zero_body_state = 1` is mandatory as in every EB+NSCBC
-configuration. Boundary settings are the flame-crossing recipe, unchanged.
+is the documented EB-at-domain-boundary NaN limitation. (The characteristic
+fill finds covered cells from the EB geometry, so no body-state setting is
+needed.) Boundary settings are the flame-crossing recipe, unchanged.
 Both variants run `pelec.do_mol = 1` (the EB-supported hydro, as every EB
 RegTest in the tree attests — the Godunov path died first), with the EB
 surfaces placed OFF the grid lines (x.4·dx via `prob.chamber_yc`; a surface
 on a cell face makes degenerate cut cells), and — the one that actually
 mattered — **`pelec.eb_isothermal = 0`**. PeleC's EB walls default to
-isothermal, and `eb_boundary_T` DEFAULTED TO 1 KELVIN when these variants
-were built (since changed to 300 K because of this case); the first three
+isothermal, and `eb_boundary_T` defaults to 1 kelvin; the first three
 production attempts all died of it: the quadratic EB gradient faithfully conducts heat
 into a 1 K wall, the cut cells refrigerate first (vfrac = 0.6 row at 268 K
 by 25 µs, marching to 77 K by 1.6 ms), the corner where two cold walls meet
@@ -171,10 +172,7 @@ read the counter with the magnitude of the flow in mind; equilibration
 counts big and means nothing. Separately, the counter now carries a 10⁻⁹c
 deadband (counting only — the closure is branch-free), so a face holding a
 charge at *exactly* u = 0 cannot count pure sign-noise, and a zero count
-means no physical backflow. Also expected: with `eb_zero_body_state = 1`
-the covered cells hold zeroed states, so derived velocities in plotfile
-dumps read NaN *inside the walls* — an artifact of the flag, not of the
-solve.
+means no physical backflow.
 
 Cost at dx = 0.0125: 192 × 72 = 13,824 cells, ~168k steps to 8 ms, 2.65 h
 at 6 ranks. Metrics: `chamber_qoi.py --xvent 1.405 --xlo 0.205

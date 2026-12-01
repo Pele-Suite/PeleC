@@ -285,8 +285,7 @@ bcnormal(
 //  central gap.  The whole chamber (closed end included) is interior EB:
 //  nothing touches a domain face, which is the documented
 //  EB-at-domain-boundary limitation.  Three slabs (bottom, top, back) plus
-//  optionally two baffle plates, as a union of boxes.  Requires
-//  pelec.eb_zero_body_state = 1 like every EB+NSCBC configuration.
+//  optionally two baffle plates, as a union of boxes.
 // ---------------------------------------------------------------------------
 class NSCBCChamberBox : public pele::pelec::Geometry::Register<NSCBCChamberBox>
 {

@@ -7,8 +7,10 @@
 # tangential direction is periodic, a characteristic ghost cell and its image
 # one period away should agree.  amrex's corner protocol (StateDataPhysBCFunct
 # recomputes corner ghosts on a strip FAB holding only their image band) makes
-# exact agreement unattainable for the measured-stable clamped stencil, which
-# leaves an O(1e-4) residual here (up to 1.6e-3 with a flame on the seam
+# exact agreement unattainable for the transverse terms' tangential
+# neighbours, which are clamped into the domain and the FAB (the normal
+# stencil row is read in place across the periodic direction); that leaves
+# an O(1e-4) residual here (up to 1.6e-3 with a flame on the seam
 # corner); the gate reports it and aborts only above 1e-2, which a genuinely
 # broken stencil (a naive wrap: 2.2e-2) fails.
 #
@@ -19,9 +21,9 @@
 #      is large enough that y (100 cells) is not decomposed.  The check
 #      reports NOT CHECKED rather than passing if this is not so.
 #   2. The state must vary along the boundary.  A field uniform in y satisfies
-#      the clamped fill exactly as well as the wrapped one, which is how this
-#      defect survived every 2-D case on the branch -- Acoustic and PMF are
-#      uniform along their periodic direction and pass vacuously.
+#      a clamped fill exactly as well as a wrapped one, so a broken stencil
+#      passes there -- Acoustic and PMF are uniform along their periodic
+#      direction and pass vacuously.
 #   3. The variation must sit at the PERIODIC SEAM, not merely somewhere in
 #      the domain, since that is where the residual lives.  So
 #      the vortex is centred on the inflow face at y = 0, straddling the seam.

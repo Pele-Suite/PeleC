@@ -3,8 +3,8 @@
 # meets a NoSlipWall at two corners.  The pulse is uniform in y and carries
 # no v, so the exact solution stays y-uniform through the crossing: ANY
 # y-structure in the residual, and any v at all, is corner-manufactured.
-# This is the wall/NSCBC corner seam (clamped tangential stencils at the
-# wall-adjacent rows) measured directly, with no reference solution needed.
+# This is the wall/NSCBC corner seam (tangential stencil rows mirrored across
+# the walls) measured directly, with no reference solution needed.
 max_step = 3000
 stop_time = 4.6e-4
 

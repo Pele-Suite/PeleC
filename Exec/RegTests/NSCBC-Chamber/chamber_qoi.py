@@ -54,8 +54,9 @@ def extract(rundir, xvent, scratch, xlo_ch=None, ymask=None):
     For the EB box variants pass --xlo (the chamber's back wall) and
     --ymask ylo,yhi (the chamber's interior rows): the chamber region is
     then the interior cavity rather than "everything left of the vent",
-    which in the box would sweep in plenum rows and zeroed EB wall cells.
-    Cells with rho below 1e-8 (zeroed body state) are excluded everywhere.
+    which in the box would sweep in plenum rows and EB wall cells.
+    EB-covered cells (vfrac = 0) are excluded everywhere; a plotfile without
+    vfrac (no EB) has none.
     """
     cache = rundir.rstrip("/") + "-traces.csv"
     plts = sorted(p for p in os.listdir(rundir)
@@ -82,7 +83,11 @@ def extract(rundir, xvent, scratch, xlo_ch=None, ymask=None):
         if ymask is not None:
             j0 = int(round(ymask[0] / dy))
             j1 = int(round(ymask[1] / dy))
-        live = rho > 1.0e-8                          # excludes zeroed EB body
+        try:
+            vf, *_ = dump(f, "vfrac", scratch)
+            live = vf > 0.0                          # excludes covered EB cells
+        except subprocess.CalledProcessError:
+            live = np.ones_like(rho, dtype=bool)     # no EB: all fluid
         ch = np.zeros_like(live)
         ch[j0:j1, i0:nx_ch] = True
         ch &= live

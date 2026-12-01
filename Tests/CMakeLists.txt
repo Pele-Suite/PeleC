@@ -273,10 +273,11 @@ add_test_r(sod-1 Sod 610.43)
 if(PELE_DIM EQUAL 2)
   add_test_r(nscbc-acoustic NSCBC-Acoustic)
   add_test_r(nscbc-acoustic-amr NSCBC-Acoustic)
-  # rn, not r: with eb_zero_body_state = 1 the covered cells are exact
-  # zeros, and the EB Godunov path touches them in cut-cell stencils --
-  # benign untrapped (the values are never consumed), fatal under FPE
-  # trapping.  Same class and treatment as eb-c3/eb-c14.
+  # rn, not r: on this geometry the EB Godunov path (the flattening in
+  # pc_low_order_boundary) trips FPE trapping at step 1 whatever the
+  # boundary treatment -- with bc_nscbc off too -- while the untrapped run
+  # completes; a PeleC EB Godunov issue, not an NSCBC one.  Same treatment
+  # as eb-c3/eb-c14.
   add_test_rn(nscbc-acoustic-eb NSCBC-Acoustic)
   add_test_r(nscbc-covo NSCBC-COVO)
   add_test_r(nscbc-pulse2d NSCBC-COVO)
