@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Clone
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
     - name: Check formatting
       shell: bash  # -eo pipefail: a failed git ls-files fails the step
       run: |
@@ -71,7 +71,7 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -102,7 +102,7 @@ jobs:
       - &restore_ccache
         name: Set Up Ccache
         id: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: ${{env.COMPILER_CACHE_DIR}}
           key: ${{env.CACHE_KEY}}-git-${{github.sha}}-${{github.run_id}}-${{github.run_attempt}}
@@ -115,7 +115,7 @@ jobs:
           make COMP=gnu USE_MPI=FALSE DEBUG=FALSE TPL
           make COMP=llvm USE_MPI=FALSE DEBUG=TRUE PRECISION=FLOAT TPL
       - name: Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -248,7 +248,7 @@ jobs:
       - &save_ccache
         name: Save Ccache
         if: env.SAVE_CCACHE == 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: ${{env.COMPILER_CACHE_DIR}}
           key: ${{steps.ccache.outputs.cache-primary-key}}
@@ -292,7 +292,7 @@ jobs:
       CTEST_ARGS: ${{matrix.ctest_args}}
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       # Before setup-python: the script deletes the hosted tool cache.
@@ -300,7 +300,7 @@ jobs:
         if: runner.os == 'Linux'
         run: ${{github.workspace}}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh
       - name: Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Setup
@@ -438,7 +438,7 @@ jobs:
         dim: [2, 3]
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Dependencies
@@ -488,7 +488,7 @@ jobs:
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -533,7 +533,7 @@ jobs:
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -592,7 +592,7 @@ jobs:
       CCACHE_DEPEND: 1
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -657,7 +657,7 @@ jobs:
       CTCACHE_KEEP_COMMENTS: 1
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -676,7 +676,7 @@ jobs:
       # away the cache it just filled.
       - name: Set Up Ccache
         id: ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/ccache
@@ -749,7 +749,7 @@ jobs:
       # Saved on PRs too (see CCACHE_COMPRESSLEVEL above), whenever Check
       # completed the build, before Short report can fail on warnings.
       - name: Save Ccache
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/ccache
@@ -768,7 +768,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Initialize CodeQL
@@ -799,7 +799,7 @@ jobs:
           upload: False
           output: sarif-results
       - name: Filter CodeQL sarif
-        uses: advanced-security/filter-sarif@f3b8118a9349d88f7b1c0c488476411145b6270d # v1.0.1
+        uses: advanced-security/filter-sarif@2da736ff05ef065cb2894ac6892e47b5eac2c3c0 # v1.1
         with:
           patterns: |
             -**/Submodules/sundials/**
@@ -817,9 +817,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Dependencies
