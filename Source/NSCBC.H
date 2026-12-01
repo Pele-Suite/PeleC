@@ -227,11 +227,12 @@ struct Target
 
 // ---------------------------------------------------------------------------
 //  Tangential neighbours of the BOUNDARY CELL, for the transverse terms
-//      T_in = sum_t [ u_t (dp/dt - rho c du_out/dt) ] + gamma p sum_t du_t/dt
+//      T_in = sum_t [ u_t (dp/dt - rho c du_out/dt) ] + rho c^2 sum_t du_t/dt
 //  (derivatives at the boundary cell; the outward frame absorbs the lo/hi
-//  sign flip).  Neighbour indexing is the caller's -- see tang_range() in
-//  BCfill.cpp -- and the spacing arrives as an explicit reciprocal, zero when
-//  a collapsed corner stencil leaves nothing to difference.
+//  sign flip; rho c^2 is the papers' gamma p).  Neighbour indexing is the
+//  caller's -- see tang_range() in BCfill.cpp -- and the spacing arrives as
+//  an explicit reciprocal, zero when a collapsed corner stencil leaves
+//  nothing to difference.
 // ---------------------------------------------------------------------------
 struct Transverse
 {
@@ -790,8 +791,6 @@ apply(
   }
   amrex::Real T_in = 0.0;
   if ((tr != nullptr) && tr->valid && (beta < 1.0)) {
-    amrex::Real gam = 0.0;
-    eos.RTY2G(qN.rho, qN.T, qN.Y, gam);
     amrex::Real div_ut = 0.0;
     bool any = false;
     for (int d = 0; d < AMREX_SPACEDIM; ++d) {
@@ -817,8 +816,11 @@ apply(
       div_ut += dutdt;
       any = true;
     }
-    if (any && amrex::Math::isfinite(gam) && (gam > 0.0)) {
-      T_in += gam * qN.p * div_ut;
+    if (any) {
+      // rho c^2, from the c already in hand.  It equals G p for every
+      // PelePhysics EOS (SRK's RTY2G returns the isentropic exponent
+      // rho c^2 / p, not cp/cv), so this only saves the EOS call.
+      T_in += rho_c * c_N * div_ut;
     } else {
       T_in = 0.0;
       bump(Diag::transverse_drop);
