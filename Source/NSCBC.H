@@ -109,10 +109,11 @@ struct Params
   // Exact blend for a plane acoustic wave at angle theta in gas at rest:
   // beta_opt = 1 - cos(theta)/(1+cos(theta)) -- 0.5 head-on, toward 1 at
   // grazing.  The circular-pulse optimum (0.8) agrees; the convected vortex
-  // is outside that derivation and its 0.5 is empirical (NSCBC-COVO).  The
-  // response is asymmetric: beta = 0 goes unstable on a vortex and pointwise
-  // local-Mach is worse than no correction.  A wrong beta is more dangerous
-  // than an absent one: start at 0.5, raise toward 1 for grazing incidence.
+  // is outside that derivation and its 0.5 is empirical.  The response is
+  // asymmetric: beta = 0 goes unstable on a vortex and the outward-normal
+  // Mach (beta < 0) is worse than no correction.  A wrong beta is more
+  // dangerous than an absent one: start at 0.5, raise toward 1 for grazing
+  // incidence.
   amrex::Real beta = 1.0;
 
   // Boundary-normal reference length, probhi[idir] - problo[idir].  Filled per

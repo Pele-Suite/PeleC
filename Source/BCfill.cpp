@@ -833,8 +833,7 @@ PeleC::nscbc_check_fine_faces() const
 //  wrap measured 2.2e-2 here).  The report guards its own blind spots: the
 //  tangential spread of the boundary row is printed beside the mismatch (a pass
 //  on a boundary-uniform row gates nothing), and a decomposition with no image
-//  pair in one FAB says NOT CHECKED instead of passing.  Exercised by
-//  NSCBC-COVO/nscbc-wrapgate.inp.
+//  pair in one FAB says NOT CHECKED instead of passing.
 // ---------------------------------------------------------------------------
 void
 PeleC::nscbc_check_periodic_wrap()
