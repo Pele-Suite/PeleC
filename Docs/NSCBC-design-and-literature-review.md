@@ -104,8 +104,10 @@ cell uses the same ρc.
 
 * **Outgoing slopes.** `δR+`, `δS` (or `δT` under `extrap_temperature`), `δY_k`,
   `δu_t` are minmod-limited one-sided differences on the three interior cells
-  `N, N−1, N−2` walking inward from the boundary, with tangential indices clamped into
-  the domain ∩ FAB so only valid data is ever read. The ghost value at layer ℓ is
+  `N, N−1, N−2` walking inward from the boundary. Their tangential row is read in place
+  across a periodic direction (FillPatch has already filled the images), mirrored
+  across a wall or symmetry face (reflect_odd components negated), and otherwise
+  clamped into the domain ∩ FAB, so only valid data is ever read. The ghost value at layer ℓ is
   `φ_N + ℓ·δφ` (`order=2`) or `φ_N` (`order=1`).
 * **The incoming invariant.** `R−` receives the Poinsot–Lele relaxation *converted to
   a spatial gradient*: `dR−/dn = L_in/((c−u_out)ρc)` with
@@ -122,8 +124,11 @@ cell uses the same ρc.
   (`(p_g, S_g or T_g, Y_g) → (ρ_g, e_g)`).
 * **No time differences anywhere.** The fill has no state, no history, no ∂/∂t. It is
   idempotent under the repeated `FillPatch` calls of an SDC iteration — and, measured
-  in this repository, bit-identical under box re-decomposition, MPI rank count, and
-  checkpoint/restart. (With the opt-in registers on, it also reads per-point values
+  in this repository, bit-identical under MPI rank count and checkpoint/restart on the
+  test cases. It is not guaranteed under every box decomposition: where a grid holds
+  fewer than three interior cells along the normal (a coarse patch under a fine grid on
+  the face) the order drops, counted as `short stencil`, and the ghost then depends on
+  the box layout. (With the opt-in registers on, it also reads per-point values
   that change once per advance and are frozen during it; it stays algebraic in them.)
 
 ### I.3 The fundamental differences, and what each one buys and costs
@@ -205,7 +210,8 @@ the NRI register beside it the injection index stays within 15% of 1 across the 
 matrix.)
 
 **(f) Multi-dimensional composition.** The GC form composes across faces, edges and
-corners by per-point ownership plus clamped stencils, and the 3-D radial test shows
+corners by per-point ownership plus stencil rows read in place across periodic seams,
+mirrored across walls and clamped otherwise, and the 3-D radial test shows
 the composition is sound. Flux-form implementations need explicit corner-compatible
 amplitude assembly (Lodato et al. 2008). Advantage: ghost cells.
 
@@ -217,8 +223,8 @@ anchoring authority ∝ σ/n_x against slope terms, hence σ = O(10) at fronts w
 linearisation, weakest exactly where the boundary crosses an impedance jump (a flame);
 `extrap_material`'s quasi-steady bound (worst case at U = 2 S_L, off by 2×; unstable
 in a fast transit at small σ, where the transit guard now fires); level-local stencils
-under AMR (warned, measured small at normal incidence); EB body-state detectability
-(now mandatory `eb_zero_body_state`). From the literature: the CLR σ trade-off itself
+under AMR (warned, measured small at normal incidence); EB covered cells (identified
+from the EB geometry rather than the data, so no body-state setting is needed). From the literature: the CLR σ trade-off itself
 (Dupuy Fig. 8: viable band σ ∈ [0.1, 0.3] with drift immediately below it — our sweep
 reproduces both ends), and everything in I.3c/I.3e that statelessness forecloses.
 
