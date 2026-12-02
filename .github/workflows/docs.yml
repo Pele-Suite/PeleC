@@ -14,14 +14,17 @@ on:
        - 'README.rst'
        - '.github/workflows/docs.yml'
 
+permissions:
+  contents: read
+
 jobs:
   Docs:
     runs-on: ubuntu-latest
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: Dependencies
@@ -30,18 +33,35 @@ jobs:
           pip install sphinx sphinx_rtd_theme
       - name: Configure
         run: cmake -B${{runner.workspace}}/build-docs ${{github.workspace}}/Docs
+      # Annotates Sphinx's warnings on the .rst files.
+      - uses: ammaraskar/sphinx-problem-matcher@1f74d6599f4a5e89a20d3c99aab4e6a70f7bda0f # v1.1
       # Sphinx runs with -W --keep-going, so warnings fail the build.
       - name: Build
         working-directory: ${{runner.workspace}}/build-docs
         run: |
-          echo "::add-matcher::${{github.workspace}}/.github/problem-matchers/sphinx.json"
           cmake --build .
-          touch sphinx/html/.nojekyll
-      - name: Deploy
-        if: github.event_name == 'push' && github.ref == 'refs/heads/development'
-        uses: JamesIves/github-pages-deploy-action@releases/v4
+      - name: Upload the site
+        if: github.event_name == 'push' && github.ref == 'refs/heads/development' && !github.event.repository.fork
+        uses: actions/upload-pages-artifact@v5
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: gh-pages
-          folder: ${{runner.workspace}}/build-docs/sphinx/html
-          single-commit: true
+          path: ${{runner.workspace}}/build-docs/sphinx/html
+
+  # GitHub Pages publishes the uploaded site directly (Settings > Pages >
+  # Source: GitHub Actions), with no gh-pages branch or repo write token.
+  Deploy:
+    needs: Docs
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{steps.deploy.outputs.page_url}}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v5
