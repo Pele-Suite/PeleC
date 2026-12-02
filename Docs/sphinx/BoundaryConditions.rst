@@ -142,6 +142,11 @@ measurements do not support it — not because the value lands wrong (a constant
 the convention varies the correction point-by-point with whatever structure is crossing the boundary, and that
 wobble measures worse than no transverse terms at all.
 
+With :math:`\beta < 1` and a periodic direction along the face, the corner ghost cells beyond both the face and
+the periodic seam are not exactly periodic: AMReX's periodic corner fix-up recomputes them from a strip too narrow
+for the tangential stencil. The periodic-seam check printed at startup reports this mismatch and does not abort
+on it.
+
 The reaction source term
 """"""""""""""""""""""""
 
