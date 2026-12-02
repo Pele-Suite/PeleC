@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Clone
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
     - name: Check formatting
       shell: bash  # -eo pipefail: a failed git ls-files fails the step
       run: |
@@ -73,7 +73,7 @@ jobs:
       BUILD_LOG: build-output.txt
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -93,7 +93,7 @@ jobs:
           make COMP=gnu USE_MPI=FALSE DEBUG=FALSE TPL
           make COMP=llvm USE_MPI=FALSE DEBUG=TRUE PRECISION=FLOAT TPL
       - name: Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -251,7 +251,7 @@ jobs:
       MASA_COMMIT: 9c31838b49501d7925b60006b59b8a39c3ea4a73
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       # Before setup-python: the script deletes the hosted tool cache.
@@ -259,7 +259,7 @@ jobs:
         if: runner.os == 'Linux'
         run: ${{github.workspace}}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh
       - name: Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Setup
@@ -289,7 +289,7 @@ jobs:
       # builds MASA itself if development has no copy.
       - name: Restore MASA
         id: cache-masa
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/masa-install
           key: masa-${{runner.os}}-${{runner.arch}}-${{env.TOOLCHAIN_ID}}-${{env.METAPHYSICL_COMMIT}}-${{env.MASA_COMMIT}}
@@ -319,7 +319,7 @@ jobs:
           make install
       - name: Save MASA
         if: env.SAVE_CCACHE == 'true' && steps.cache-masa.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: ~/.cache/masa-install
           key: ${{steps.cache-masa.outputs.cache-primary-key}}
@@ -440,7 +440,7 @@ jobs:
         dim: [2, 3]
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Dependencies
@@ -487,7 +487,7 @@ jobs:
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -525,7 +525,7 @@ jobs:
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -569,7 +569,7 @@ jobs:
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -615,7 +615,7 @@ jobs:
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Setup
@@ -660,7 +660,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Initialize CodeQL
@@ -694,7 +694,7 @@ jobs:
           upload: False
           output: sarif-results
       - name: Filter CodeQL sarif
-        uses: advanced-security/filter-sarif@f3b8118a9349d88f7b1c0c488476411145b6270d # v1.0.1
+        uses: advanced-security/filter-sarif@2da736ff05ef065cb2894ac6892e47b5eac2c3c0 # v1.1
         with:
           patterns: |
             -**/Submodules/sundials/**
@@ -709,7 +709,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       # pipx is on the runner: no Python setup or install step, as in
       # PelePhysics' CI.
       - name: Run codespell

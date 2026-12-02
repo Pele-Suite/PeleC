@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Clone
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: Dependencies
@@ -34,7 +34,7 @@ jobs:
       - name: Configure
         run: cmake -B${{runner.workspace}}/build-docs ${{github.workspace}}/Docs
       # Annotates Sphinx's warnings on the .rst files.
-      - uses: ammaraskar/sphinx-problem-matcher@d521df655a8af22fcc69e4f4af8b1f25699ee754 # v1.0
+      - uses: ammaraskar/sphinx-problem-matcher@1f74d6599f4a5e89a20d3c99aab4e6a70f7bda0f # v1.1
       # Sphinx runs with -W --keep-going, so warnings fail the build.
       - name: Build
         working-directory: ${{runner.workspace}}/build-docs
