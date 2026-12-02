@@ -1,4 +1,4 @@
-# NSCBC-COVO: the periodic-wrap gate.
+# NSCBC-COVO: the periodic-seam report.
 #
 # Not a physics run -- it takes zero steps.  It exists so that
 # PeleC::nscbc_check_periodic_wrap() has something to bite on.
@@ -7,12 +7,12 @@
 # tangential direction is periodic, a characteristic ghost cell and its image
 # one period away should agree.  amrex's corner protocol (StateDataPhysBCFunct
 # recomputes corner ghosts on a strip FAB holding only their image band) makes
-# exact agreement unattainable for the transverse terms' tangential
-# neighbours, which are clamped into the domain and the FAB (the normal
-# stencil row is read in place across the periodic direction); that leaves
-# an O(1e-4) residual here (up to 1.6e-3 with a flame on the seam
-# corner); the gate reports it and aborts only above 1e-2, which a genuinely
-# broken stencil (a naive wrap: 2.2e-2) fails.
+# exact agreement unattainable once the transverse terms are on: the
+# tangential stencil is read in place across the seam, but on the strip it is
+# cut at the strip's edge.  That leaves a residual of 1.1e-4 to 1.5e-4 here
+# (vortex at y-fraction 0, 0.02 or 0.98, either face).  The check REPORTS it and
+# aborts only on a non-finite ghost: no tolerance separates this residual from
+# a broken fill, and translation invariance is the test that does.
 #
 # Three things have to be true for the check to discriminate, and all three
 # are arranged here rather than left to luck:
@@ -27,15 +27,16 @@
 #   3. The variation must sit at the PERIODIC SEAM, not merely somewhere in
 #      the domain, since that is where the residual lives.  So
 #      the vortex is centred on the inflow face at y = 0, straddling the seam.
-#      This gates the INFLOW face; run again with prob.centre = 1.0 0.0 to put
-#      the vortex on the outflow corner and gate the other face.
-#      That makes the initial condition discontinuous across it, which does
-#      not matter in the slightest: the identity is a property of the fill
-#      reading FillBoundary's images, not of the physics being periodic.
+#      This exercises the INFLOW face; run again with prob.centre = 1.0 0.0 to
+#      put the vortex on the outflow corner and exercise the other face.
+#      prob.H wraps the vortex across the periodic y, so the initial condition
+#      is periodic.  It has to be: the fill reads across the seam, so an
+#      initial jump there would show up as a ~2e-2 mismatch that has nothing
+#      to do with the fill.
 #
 # The transverse terms read a tangential stencil of their own, and it is only
 # assembled when beta < 1, so beta is set away from its default here.  With
-# beta = 1 this file would gate half the fix.
+# beta = 1 this file would exercise half the fill.
 
 max_step  = 0
 stop_time = 1.0

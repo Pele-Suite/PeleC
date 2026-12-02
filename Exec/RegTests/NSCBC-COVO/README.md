@@ -9,32 +9,36 @@ not a wave at all.
 ./PeleC-NSCBC-COVO nscbc-covo.inp        # probtype 0, convected vortex
 ./PeleC-NSCBC-COVO nscbc-pulse2d.inp     # probtype 1, circular pulse
 # add pelec.bc_nscbc=0 to either for the hard-boundary reference
-./PeleC-NSCBC-COVO nscbc-wrapgate.inp    # the periodic-wrap gate; zero steps
+./PeleC-NSCBC-COVO nscbc-wrapgate.inp    # the periodic-seam report; zero steps
 ```
 
 A third input file lives here that is not a physics run. `nscbc-wrapgate.inp`
 takes zero steps and exists only to give `PeleC::nscbc_check_periodic_wrap()`
-a configuration it can discriminate on: a box spanning the periodic direction,
+a configuration where it measures something: a box spanning the periodic direction,
 structure sitting on the periodic seam, and `bc_nscbc_beta < 1` so the
 transverse stencil is assembled too. Expect a line like
 
 ```
-  NSCBC periodic-seam check: dir 0 lo, periodic tangential dir 1 -- N image
-  pairs agree to 2e-4 (boundary-row density spread S)
+  NSCBC periodic-seam check: dir 0 lo, periodic tangential dir 1 -- 16 corner
+  image pairs, worst relative mismatch 0.000137 (boundary-row density spread 0.0135)
 ```
 
-with a small mismatch — the normal stencil row is read in place across the
-periodic direction, but the transverse terms' tangential neighbours are
-clamped into the domain and the FAB, which leaves a residual under amrex's
-corner-strip protocol: O(1e-4) here and up to 1.6e-3 with a
-flame front on the seam corner — and a spread that is *not* zero. The gate
-aborts only above 1e-2: a broken stencil (a naive wrap measures 2.2e-2 here)
-fails outright, while the protocol residual passes and
-is *reported*. A zero spread means the check passed vacuously and gated
-nothing, which is what `nscbc-covo.inp` and `nscbc-acoustic.inp` do: their
-states are uniform along the periodic direction near the seam. The shipped
-file gates the inflow face; a second run with `prob.centre = 1.0 0.0` puts
-the vortex on the outflow corner and gates that face. The stencil design is
+with a small mismatch and a spread that is *not* zero. The stencil rows,
+normal and tangential, are read in place across the periodic direction, but
+amrex's corner protocol recomputes the corner ghosts on a strip that cuts the
+tangential stencil short. That leaves 1.1e-4 to 1.5e-4 here, on either face
+and with the vortex at y-fraction 0, 0.02 or 0.98. The check reports this and
+aborts only on a non-finite ghost: no tolerance separates the residual from a
+broken fill, so it is a measurement, not a gate. Translation invariance (the
+same run with the structure shifted by a whole number of cells along the
+periodic direction) is what tests the fill. `prob.H` wraps the vortex across
+the periodic y, so the initial condition is periodic. That matters: the fill
+reads across the seam, and an unwrapped vortex there measures about 2e-2 from
+its own jump. A zero spread means the measurement says nothing, which is what
+`nscbc-covo.inp` and `nscbc-acoustic.inp` give: their states are uniform along
+the periodic direction near the seam. The shipped file exercises the inflow
+face; a second run with `prob.centre = 1.0 0.0` puts the vortex on the outflow
+corner and exercises that face. The stencil design is
 described in the comments above the stencil in `Source/BCfill.cpp`.
 
 ---

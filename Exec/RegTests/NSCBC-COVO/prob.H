@@ -68,7 +68,17 @@ pc_initdata(
   amrex::Real v = 0.0;
 
   const amrex::Real dxv = x - prob_parm.xc[0];
-  const amrex::Real dyv = y - prob_parm.xc[1];
+  // Minimum-image distance across a periodic y, so a structure placed on the
+  // seam (nscbc-wrapgate.inp) is periodic too: the fill reads across the seam.
+  amrex::Real dyv = y - prob_parm.xc[1];
+  if (geomdata.isPeriodic(1) != 0) {
+    const amrex::Real Ly = geomdata.ProbHi(1) - geomdata.ProbLo(1);
+    if (dyv > 0.5 * Ly) {
+      dyv -= Ly;
+    } else if (dyv < -0.5 * Ly) {
+      dyv += Ly;
+    }
+  }
 
   if (prob_parm.probtype == 0) {
     // Isentropic vortex.  beta is the circulation parameter; the velocity
