@@ -354,19 +354,30 @@ struct PCHypFillExtDir
         s_Nm2[n] = dest(ivNm2, n);
       }
 
-      // Tangential neighbours of the boundary cell, for the transverse terms,
-      // clamped into the domain and the FAB: at a corner the clamp collapses
-      // the stencil and inv_dt falls to a one-sided spacing, or to zero if
-      // both neighbours land on the same cell.  Against a tangential wall or
-      // symmetry face the missing neighbour is known exactly -- it is the
-      // wall image of the boundary cell itself -- so the centred difference
-      // is kept there and the fill stays mirror-symmetric about the wall.
-      // An EB-covered neighbour is not fluid data: the difference falls back
-      // to one-sided against the boundary cell, and both sides covered leaves
-      // nothing to difference.  That is geometry, expected wherever a wall
-      // meets the face, so it is not counted (as a covered boundary cell is
-      // not).  A neighbour the mask calls fluid but whose state is zero or
-      // non-finite is bad data: same fallback, counted as body_state.
+      // Tangential neighbours of the boundary cell, for the transverse terms.
+      // Across a periodic direction they are read in place, as the row is:
+      // the FAB's cells beyond the seam already hold the periodic images, so
+      // only the FAB bounds clamp and the stencil is the same on both sides
+      // of the seam.  (A domain clamp there made the difference one-sided or
+      // collapsed at the seam, so the solution depended on where the seam
+      // sat.)  The exception is AmrLevel's corner fix-up, which recomputes
+      // ghosts beyond the domain in both the normal and a periodic direction
+      // on a strip only nghost wide in that direction: there the FAB clamp
+      // is what is available, and those corner ghosts differ from their
+      // images (see nscbc_check_periodic_wrap).  In a non-periodic direction
+      // the neighbours are clamped into the domain and the FAB: at a corner
+      // the clamp collapses the stencil and inv_dt falls to a one-sided
+      // spacing, or to zero if both neighbours land on the same cell.
+      // Against a tangential wall or symmetry face the missing neighbour is
+      // known exactly -- it is the wall image of the boundary cell itself -- so
+      // the centred difference is kept there and the fill stays
+      // mirror-symmetric about the wall. An EB-covered neighbour is not fluid
+      // data: the difference falls back to one-sided against the boundary cell,
+      // and both sides covered leaves nothing to difference.  That is geometry,
+      // expected wherever a wall meets the face, so it is not counted (as a
+      // covered boundary cell is not).  A neighbour the mask calls fluid but
+      // whose state is zero or non-finite is bad data: same fallback, counted
+      // as body_state.
       pc_nscbc::Transverse tr;
       amrex::Real s_tm[AMREX_SPACEDIM][NVAR], s_tp[AMREX_SPACEDIM][NVAR];
       if (m_nscbc_prm[idir].beta < 1.0) {
@@ -374,8 +385,11 @@ struct PCHypFillExtDir
           if (d == idir) {
             continue;
           }
-          const int dlo = amrex::max<int>(domlo[d], fab_lo[d]);
-          const int dhi = amrex::min<int>(domhi[d], fab_hi[d]);
+          const bool per = (geom.isPeriodic(d) != 0);
+          const int dlo =
+            per ? fab_lo[d] : amrex::max<int>(domlo[d], fab_lo[d]);
+          const int dhi =
+            per ? fab_hi[d] : amrex::min<int>(domhi[d], fab_hi[d]);
           int jm = amrex::max<int>(ivN[d] - 1, dlo);
           int jp = amrex::min<int>(ivN[d] + 1, dhi);
           amrex::IntVect ivm(ivN), ivp(ivN);
