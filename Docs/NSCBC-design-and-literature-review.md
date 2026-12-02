@@ -116,9 +116,14 @@ cell uses the same ρc.
   material part of its own measured minmod slope, bounded through the entropy family
   (`du_mat = −u·δS/(ρ(1−M²))`) so nothing the incoming model consumes rides an
   incoming family.
-* **Transverse terms.** `T_in` uses centred differences of `p`, `u_out`, `u_t` across
-  the two tangential neighbours of cell `N` (spacing `2Δy`, degrading to one-sided or
-  vanishing at clamped corners) — the ghost-cell transplantation of Motheau's T1/T4.
+* **Transverse terms.** `T_in`, the ghost-cell transplantation of Motheau's T1/T4, uses
+  centred differences of `p`, `u_out`, `u_t` across the two tangential neighbours of
+  cell `N` (spacing `2Δy`). Across a periodic direction
+  the neighbours are read in place; otherwise they are clamped into the domain ∩ FAB,
+  and the difference degrades to one-sided or vanishes at clamped corners. The one
+  exception is amrex's periodic corner fix-up, which recomputes corner ghosts on a
+  strip too narrow for this stencil, so with `β < 1` those corners are not exactly
+  periodic.
 * **Point values, no derivatives.** The reaction source `S_react = dp/dt|_chem` is an
   EOS/chemistry evaluation at cell `N` alone. The EOS closes the fill
   (`(p_g, S_g or T_g, Y_g) → (ρ_g, e_g)`).
