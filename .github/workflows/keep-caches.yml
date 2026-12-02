@@ -1,0 +1,32 @@
+name: KeepCaches
+
+# GitHub evicts a cache after 7 days without access, and a restore counts as
+# an access. PelePhysics' KeepCaches restores, twice a week, each of
+# development's caches that nothing has used for 2 days, so PRs still find
+# them when development has had no push for a while; no build runs, and
+# nothing is saved. The caches are saved by PeleC-CI runs on development.
+# The ref is the PelePhysics submodule's commit.
+on:
+  workflow_dispatch:
+  schedule:
+    # 40 minutes after PelePhysics' and 20 after PeleLMeX's, so the three
+    # repositories' runs do not compete for runners.
+    - cron: '40 3 * * 1,4'
+
+jobs:
+  # The ccaches (setup-ccache's path)
+  KeepCaches:
+    permissions:
+      # gh cache list
+      actions: read
+      contents: read
+    uses: Pele-Suite/PelePhysics/.github/workflows/keep-caches.yml@8970075460b81931c72cc138264d618131f12afe
+  # CPU-CMake's MetaPhysicL and MASA install
+  KeepMASA:
+    permissions:
+      actions: read
+      contents: read
+    uses: Pele-Suite/PelePhysics/.github/workflows/keep-caches.yml@8970075460b81931c72cc138264d618131f12afe
+    with:
+      key-prefix: masa-
+      path: ~/.cache/masa-install
