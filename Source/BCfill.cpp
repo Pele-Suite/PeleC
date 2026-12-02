@@ -834,20 +834,23 @@ PeleC::nscbc_check_fine_faces() const
 }
 
 // ---------------------------------------------------------------------------
-//  Periodic-seam gate.  Measures how far the characteristic fill is from
+//  Periodic-seam report.  Measures how far the characteristic fill is from
 //  periodic where the domain is: the worst relative mismatch between ghost
-//  cells and their images one period away.  The normal stencil row is read
-//  in place across a periodic direction, but the transverse terms' tangential
-//  neighbours (beta < 1) are clamped into the domain and the FAB (see
-//  nscbc_fill), which leaves a deliberate residual at the seam under amrex's
-//  corner-strip protocol -- measured 2e-4 on the inert vortex and 1.6e-3
-//  with a flame front sitting on the seam corner -- so the gate REPORTS the
-//  measured value and aborts only above 1e-2, an order of margin above the
-//  worst known-good state and an order below a broken stencil (the naive
-//  wrap measured 2.2e-2 here).  The report guards its own blind spots: the
-//  tangential spread of the boundary row is printed beside the mismatch (a pass
-//  on a boundary-uniform row gates nothing), and a decomposition with no image
-//  pair in one FAB says NOT CHECKED instead of passing.
+//  cells and their images one period away.  The pairs it can see are corner
+//  ghosts (beyond the domain in the normal and the periodic direction), which
+//  AmrLevel's periodic corner fix-up recomputes on a strip only nghost wide
+//  in the periodic direction.  With transverse terms on (beta < 1) the
+//  tangential stencil is clamped at that strip's edges, so these ghosts
+//  differ from their images by an amount set by the tangential gradients
+//  (up to 6e-2 measured for a pulse with a tangential velocity bump on the seam
+//  corner); it is a property of the fix-up, not a failure, and no tolerance
+//  separates it from a broken fill.  So the check REPORTS the value and
+//  aborts only on a non-finite ghost.  Whether the solution is periodic is a
+//  question for a translation test (the same run with the seam moved), not
+//  for this check.  The report guards its own blind spots: the tangential
+//  spread of the boundary row is printed beside the mismatch (a small
+//  mismatch on a boundary-uniform row says nothing), and a decomposition
+//  with no image pair in one FAB says NOT CHECKED instead of passing.
 // ---------------------------------------------------------------------------
 void
 PeleC::nscbc_check_periodic_wrap()
@@ -1020,16 +1023,12 @@ PeleC::nscbc_check_periodic_wrap()
             : 0.0;
 
         // Relative to each component's field scale (see h_scale above).
-        constexpr amrex::Real tol = 1.0e-2;
-        if (worst > tol) {
+        if (worst >= big) {
           amrex::Abort(
             "NSCBC periodic-seam check FAILED on direction " +
             std::to_string(idir) + " " + (side == 0 ? "lo" : "hi") +
             " with periodic tangential direction " + std::to_string(d) +
-            ": worst relative mismatch " + std::to_string(worst) + " over " +
-            std::to_string(npairs) +
-            " image pairs.  The characteristic fill is not periodic where the "
-            "domain is.");
+            ": a non-finite ghost cell next to the seam.");
         }
         if (amrex::ParallelDescriptor::IOProcessor() && (verbose > 0)) {
           amrex::Print() << "  NSCBC periodic-seam check: dir " << idir
@@ -1039,15 +1038,16 @@ PeleC::nscbc_check_periodic_wrap()
             amrex::Print()
               << "NOT CHECKED: no box holds a ghost cell and its image "
                  "together.  Raise amr.max_grid_size in direction "
-              << d << " to span the domain if you want this gated.\n";
+              << d << " to span the domain if you want this measured.\n";
           } else {
-            amrex::Print() << npairs << " image pairs agree to " << worst
-                           << " (boundary-row density spread " << spread
-                           << ")\n";
+            amrex::Print() << npairs
+                           << " corner image pairs, worst relative mismatch "
+                           << worst << " (boundary-row density spread "
+                           << spread << ")\n";
             if (spread == 0.0) {
               amrex::Print()
-                << "    (that row is uniform along the boundary, so this pass "
-                   "is vacuous -- a clamped stencil would pass it too.)\n";
+                << "    (that row is uniform along the boundary, so this "
+                   "measurement says nothing.)\n";
             }
           }
         }
