@@ -68,7 +68,6 @@ first-order extrapolation. The run log names each face the treatment has reached
 Some combinations are rejected at startup rather than run incorrectly:
 
 * the rotating frame (``pelec.do_rf = 1``): the characteristic ghost does not carry the centrifugal energy term;
-* :math:`\beta < 1` in RZ geometry: the transverse terms omit the :math:`u_r/r` part of the divergence;
 * ``pelec.state_nghost > 0``: chemistry would be integrated in the ghost cells the boundary writes;
 * :math:`\beta_s < 1` without ``pelec.do_react = 1``, or with the GammaLaw EOS, which has no reaction rate;
 * ``bc_nscbc_extrap_material = 1`` with :math:`\sigma = 0` (unless ``bc_nscbc_pin_farfield = 1``);
@@ -144,8 +143,8 @@ wobble measures worse than no transverse terms at all.
 
 With :math:`\beta < 1` and a periodic direction along the face, the corner ghost cells beyond both the face and
 the periodic seam are not exactly periodic: AMReX's periodic corner fix-up recomputes them from a strip too narrow
-for the tangential stencil. The periodic-seam check printed at startup reports this mismatch and does not abort
-on it.
+for the tangential stencil. The periodic-seam check printed at startup (only when :math:`\beta < 1`) reports this mismatch and does
+not abort on it.
 
 The reaction source term
 """"""""""""""""""""""""
@@ -338,7 +337,8 @@ Soft inlets swallow acoustics and hold their target loosely; stiff ones hold the
 default 2.0 reflects under 5%. Choose from this curve: if acoustics must die at the inlet, stay at or below 2; if the
 mass flux must be held tightly against a noisy chamber, go toward 10 and accept the reflection.
 
-``bc_nscbc_pin_farfield`` replaces the relaxation by a hard pin of the incoming invariant to its far-field value.
+``bc_nscbc_pin_farfield`` replaces the relaxation by a hard pin of the incoming invariant to its far-field value. A
+value pin has no slot for a rate term, so on an outflow it ignores :math:`\sigma`, :math:`\beta` and :math:`\beta_s`.
 
 ``bc_nscbc_extrap_temperature`` addresses something the characteristic algebra does not: PeleC's diffusion operator forms
 the conductive and species fluxes at a physical boundary face from the NSCBC ghost cells, so whatever normal temperature
