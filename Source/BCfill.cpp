@@ -311,10 +311,10 @@ struct PCHypFillExtDir
         // add_turb wrote only within the domain's tangential extent: across
         // a periodic direction read the image (the turbulence is periodic
         // too), and clamp into the band this FAB holds.
-        const amrex::Dim3 tlo = amrex::lbound(turb);
-        const amrex::Dim3 thi = amrex::ubound(turb);
-        const int t_lo[3] = {tlo.x, tlo.y, tlo.z};
-        const int t_hi[3] = {thi.x, thi.y, thi.z};
+        const amrex::Dim3 lb = amrex::lbound(turb);
+        const amrex::Dim3 ub = amrex::ubound(turb);
+        const int t_lo[3] = {lb.x, lb.y, lb.z};
+        const int t_hi[3] = {ub.x, ub.y, ub.z};
         for (int d = 0; d < AMREX_SPACEDIM; ++d) {
           if (d != idir) {
             ivt[d] = amrex::min<int>(
