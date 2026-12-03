@@ -69,7 +69,8 @@ Some combinations are rejected at startup rather than run incorrectly:
 
 * the rotating frame (``pelec.do_rf = 1``): the characteristic ghost does not carry the centrifugal energy term;
 * ``pelec.state_nghost > 0``: chemistry would be integrated in the ghost cells the boundary writes;
-* :math:`\beta_s < 1` without ``pelec.do_react = 1``, or with the GammaLaw EOS, which has no reaction rate;
+* :math:`\beta_s < 1` without ``pelec.do_react = 1``, with ``pelec.chem_integrator = ReactorNull`` (which integrates
+  no rate), or with the GammaLaw EOS, which has no reaction rate;
 * ``bc_nscbc_extrap_material = 1`` with :math:`\sigma = 0` (unless ``bc_nscbc_pin_farfield = 1``);
 * ``bc_nscbc_nri`` or ``bc_nscbc_ndnr`` without ``bc_nscbc = 1``, and ``bc_nscbc_ndnr`` with
   ``bc_nscbc_pin_farfield``.
@@ -141,10 +142,13 @@ measurements do not support it — not because the value lands wrong (a constant
 the convention varies the correction point-by-point with whatever structure is crossing the boundary, and that
 wobble measures worse than no transverse terms at all.
 
-With :math:`\beta < 1` and a periodic direction along the face, the corner ghost cells beyond both the face and
-the periodic seam are not exactly periodic: AMReX's periodic corner fix-up recomputes them from a strip too narrow
-for the tangential stencil. The periodic-seam check printed at startup (only when :math:`\beta < 1`) reports this mismatch and does
-not abort on it.
+With :math:`\beta < 1` and a periodic direction along the face, the tangential difference does not cross the
+periodic seam: it is one-sided in the row on either side. AMReX's periodic corner fix-up recomputes the corner ghost
+cells beyond both the face and the seam on a strip that ends at the seam, and with this stencil they equal their
+periodic images, so the seam-face fluxes that read both stay conservative. (Only the strip's far row, which no
+domain-face flux reads, is not periodic.) The cost is that the transverse difference is first order in the two
+seam rows, so the fill there is not exactly invariant under moving the seam. The periodic-seam check printed at
+startup (only when :math:`\beta < 1`) reports the corner mismatch, expected 0, and aborts only on a non-finite ghost.
 
 The reaction source term
 """"""""""""""""""""""""

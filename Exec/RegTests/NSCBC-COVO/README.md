@@ -19,23 +19,21 @@ structure sitting on the periodic seam, and `bc_nscbc_beta < 1` so the
 transverse stencil is assembled too. Expect a line like
 
 ```
-  NSCBC periodic-seam check: dir 0 lo, periodic tangential dir 1 -- 32 corner
-  image pairs, worst relative mismatch 0.000144 (largest boundary-row
+  NSCBC periodic-seam check: dir 0 lo, periodic tangential dir 1 -- 24 corner
+  image pairs, worst relative mismatch 0 (largest boundary-row
   cell-to-cell variation near the seam 0.0538)
 ```
 
-with a small mismatch and a variation that is *not* zero. The stencil rows,
-normal and tangential, are read in place across the periodic direction, but
-amrex's corner protocol recomputes the corner ghosts on a strip that cuts the
-tangential stencil short. That leaves 1.1e-4 to 1.5e-4 here, on either face
-and with the vortex at y-fraction 0, 0.02 or 0.98. The check reports this and
-aborts only on a non-finite ghost: no tolerance separates the residual from a
-broken fill, so it is a measurement, not a gate. Translation invariance (the
-same run with the structure shifted by a whole number of cells along the
-periodic direction) is what tests the fill. `prob.H` wraps the vortex across
-the periodic y, so the initial condition is periodic. That matters: the fill
-reads across the seam, and an unwrapped vortex there measures about 2e-2 from
-its own jump. A zero variation means the measurement says nothing, which is what
+with a zero mismatch and a variation that is *not* zero. The stencil rows are
+read in place across the periodic direction, and the tangential difference
+stops at the seam (one-sided in the row on either side), so the corner ghosts
+amrex's corner protocol recomputes on its strip equal their images exactly:
+0 here on either face and with the vortex at y-fraction 0, 0.02 or 0.98. The
+check compares the nghost - 1 corner rows nearest the seam (the strip's far
+row is not periodic, and no domain-face flux reads it), flags a nonzero
+mismatch, and aborts only on a non-finite ghost. `prob.H` wraps the vortex
+across the periodic y, so the initial condition is periodic and the variation
+the check sees is the vortex's, not a jump at the seam. A zero variation means the measurement says nothing, which is what
 `nscbc-covo.inp` and `nscbc-acoustic.inp` give: their states are uniform along
 the periodic direction near the seam. The shipped file exercises the inflow
 face; a second run with `prob.centre = 1.0 0.0` puts the vortex on the outflow

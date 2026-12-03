@@ -119,11 +119,12 @@ cell uses the same ρc.
 * **Transverse terms.** `T_in`, the ghost-cell transplantation of Motheau's T1/T4, uses
   centred differences of `p`, `u_out`, `u_t` across the two tangential neighbours of
   cell `N` (spacing `2Δy`). Across a periodic direction
-  the neighbours are read in place; otherwise they are clamped into the domain ∩ FAB,
-  and the difference degrades to one-sided or vanishes at clamped corners. The one
-  exception is amrex's periodic corner fix-up, which recomputes corner ghosts on a
-  strip too narrow for this stencil, so with `β < 1` those corners are not exactly
-  periodic.
+  the neighbours are read in place but the difference does not cross the seam: it is
+  one-sided in the row on either side, so the corner ghosts amrex's periodic corner
+  fix-up recomputes (on a strip that ends at the seam) equal their images and the
+  seam fluxes stay conservative. Otherwise the neighbours are clamped into the
+  domain ∩ FAB, and the difference degrades to one-sided or vanishes at clamped
+  corners.
 * **Point values, no derivatives.** The reaction source `S_react = dp/dt|_chem` is an
   EOS/chemistry evaluation at cell `N` alone. The EOS closes the fill
   (`(p_g, S_g or T_g, Y_g) → (ρ_g, e_g)`).
@@ -215,7 +216,8 @@ the NRI register beside it the injection index stays within 15% of 1 across the 
 matrix.)
 
 **(f) Multi-dimensional composition.** The GC form composes across faces, edges and
-corners by per-point ownership plus stencil rows read in place across periodic seams,
+corners by per-point ownership plus stencil rows read in place across periodic seams
+(the transverse difference stopping at the seam),
 mirrored across walls and clamped otherwise, and the 3-D radial test shows
 the composition is sound. Flux-form implementations need explicit corner-compatible
 amplitude assembly (Lodato et al. 2008). Advantage: ghost cells.
