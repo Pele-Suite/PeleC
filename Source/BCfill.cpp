@@ -389,8 +389,8 @@ struct PCHypFillExtDir
       pc_nscbc::Transverse tr;
       if (
         (m_nscbc_prm[idir].beta < 1.0) &&
-        !((tgt.type == pc_nscbc::Type::outflow) &&
-          m_nscbc_prm[idir].pin_farfield)) {
+        ((tgt.type != pc_nscbc::Type::outflow) ||
+         !m_nscbc_prm[idir].pin_farfield)) {
         amrex::Real s_nb[NVAR];
         bool body = false;
         // Primitives of side sd (0 = minus, 1 = plus) of direction d.
@@ -984,12 +984,12 @@ PeleC::nscbc_check_periodic_wrap()
         // from its own strip.
         amrex::Box reg[2];
         amrex::IntVect img[2];
-        for (int h = 0; h < 2; ++h) {
-          reg[h] = amrex::grow(dom, ng);
+        for (auto& r : reg) {
+          r = amrex::grow(dom, ng);
           if (side == 0) {
-            reg[h].setBig(idir, dom.smallEnd(idir) - 1);
+            r.setBig(idir, dom.smallEnd(idir) - 1);
           } else {
-            reg[h].setSmall(idir, dom.bigEnd(idir) + 1);
+            r.setSmall(idir, dom.bigEnd(idir) + 1);
           }
         }
         reg[0].setSmall(d, dom.bigEnd(d) + 1);
@@ -1002,10 +1002,10 @@ PeleC::nscbc_check_periodic_wrap()
         // The boundary row near the seam, each cell paired with its
         // neighbour one up in d: ng cells in from either end of the domain.
         amrex::Box seam_row[2];
-        for (int h = 0; h < 2; ++h) {
-          seam_row[h] = dom;
-          seam_row[h].setSmall(idir, N_pos);
-          seam_row[h].setBig(idir, N_pos);
+        for (auto& r : seam_row) {
+          r = dom;
+          r.setSmall(idir, N_pos);
+          r.setBig(idir, N_pos);
         }
         seam_row[0].setSmall(d, dom.bigEnd(d) - ng);
         seam_row[0].setBig(d, dom.bigEnd(d) - 1);
