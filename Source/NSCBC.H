@@ -233,8 +233,10 @@ struct Params
       why = "bc_nscbc_relax_t must be finite and >= 0";
       return false;
     }
-    // Written so that NaN fails as well.
-    if (!(beta_s >= 0.0) || !(beta_s <= 1.0)) {
+    // Written so that NaN fails as well; isfinite too, since fast-math
+    // builds may fold the comparisons.
+    if (
+      !amrex::Math::isfinite(beta_s) || !(beta_s >= 0.0) || !(beta_s <= 1.0)) {
       why = "bc_nscbc_beta_s must lie in [0, 1] (1 discards the reaction "
             "source, 0 includes it fully)";
       return false;
@@ -277,10 +279,16 @@ struct Params
 struct Target
 {
   Type type = Type::off;
-  amrex::Real p = 0.0;                // outflow: target pressure [dyn/cm^2]
-  amrex::Real u[3] = {0.0, 0.0, 0.0}; // inflow: target velocity [cm/s]
-  amrex::Real T = 0.0;                // inflow: target temperature [K]
-  amrex::Real Y[NUM_SPECIES] = {0.0}; // inflow: target mass fractions
+  // The outflow fields other than p are read only under
+  // bc_nscbc_backflow_material, as the reservoir state of reversed flow.
+  amrex::Real p = 0.0; // outflow: target pressure [dyn/cm^2]
+  // inflow: target velocity [cm/s]; outflow + backflow_material: reservoir
+  // tangential velocity (left unset = reservoir at rest)
+  amrex::Real u[3] = {0.0, 0.0, 0.0};
+  // inflow, and outflow + backflow_material: temperature [K]
+  amrex::Real T = 0.0;
+  // inflow, and outflow + backflow_material: mass fractions
+  amrex::Real Y[NUM_SPECIES] = {0.0};
 
   // Inflow acoustic-injection feed-forward: the time derivative of the
   // NORMAL velocity target, supplied analytically by the problem hook when
@@ -1057,7 +1065,8 @@ apply(
   if (outflow_face && prm.pin_farfield) {
     // Hard far-field pin: R_- takes its far-field value (u_out = 0,
     // p = p_target).  Value constraint, not a rate, and there is nowhere in it
-    // to put a transverse term -- so pin_farfield ignores beta.
+    // to put a transverse term or a reaction source -- so pin_farfield
+    // ignores beta and beta_s (and sigma and extrap_material).
     Rm_g = -p_tgt / rho_c;
   } else {
     amrex::Real L_in;
@@ -1124,6 +1133,7 @@ apply(
   // NUM_SPECIES characteristics are incoming, so it is well posed), and
   // temperature and tangential velocity through a relaxation.
   amrex::Real rho_g = 0.0, T_g = 0.0, e_g = 0.0;
+  bool eos_ok = true; // outflow entropy closure: RYP2T gave a usable T
   amrex::Real Y_g[NUM_SPECIES];
   // The reservoir's share of the lambda_0 content under sustained backflow
   // at an outflow (Params::backflow_material); zero everywhere else.
@@ -1205,6 +1215,10 @@ apply(
       }
       eos.RYP2T(rho_g, Y_g, p_g, T_g);
       eos.RTY2E(rho_g, T_g, Y_g, e_g);
+      // A failed solve must reach the final EOS guard (eos_failure, copy of
+      // the boundary cell) untouched: the backflow blend below would turn it
+      // into a plausible temperature.
+      eos_ok = amrex::Math::isfinite(T_g) && (T_g > 0.0);
     }
 
     // Sustained-backflow material (see Params::backflow_material): under
@@ -1216,7 +1230,7 @@ apply(
     // entering gas is treated as the inflow path treats it: a missing T or
     // Y is counted (target_incomplete) and the frozen value stands in for
     // it; the passives follow after packing (step 8).
-    if (prm.backflow_material && (u_out_N < 0.0)) {
+    if (prm.backflow_material && (u_out_N < 0.0) && eos_ok) {
       const amrex::Real m_lo = 1.0e-3, m_hi = 1.0e-2;
       w_rev = amrex::min<amrex::Real>(
         amrex::max<amrex::Real>((-mach - m_lo) / (m_hi - m_lo), 0.0), 1.0);

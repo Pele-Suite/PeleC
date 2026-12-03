@@ -175,7 +175,9 @@ struct DefaultProblemSpecificFunctions
   // free function of the same name is never called.
   //
   // Only the fields relevant to the returned type are read:
-  //     Type::outflow -> p
+  //     Type::outflow -> p; under pelec.bc_nscbc_backflow_material also T,
+  //                      Y[], the tangential u[] (unset = reservoir at rest)
+  //                      and the passives, as the state of gas drawn back in
   //     Type::inflow  -> u[], T, Y[]; also p where the inflow is supersonic
   //                      (every characteristic then enters, so the full state
   //                      is needed), and optionally dudt and the passives.

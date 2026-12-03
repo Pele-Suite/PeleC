@@ -99,6 +99,12 @@ public:
   // filler capture its parameters HOST-side into a POD functor member.  A
   // device kernel must never read a class static or ParmParse directly.
   static bool nscbc_active() { return bc_nscbc; }
+  // The domain integrates a reaction rate: do_react with a real integrator
+  // (ReactorNull integrates nothing).  Gates the reaction-source term.
+  static bool nscbc_reacting()
+  {
+    return do_react && (chem_integrator != "ReactorNull");
+  }
   static pc_nscbc::Params nscbc_params(int idir);
   // Report and reset the NSCBC fallback counters.  A silent fallback is a bug
   // that will not be found; this is how it surfaces.  `step` is the coarse
@@ -127,8 +133,8 @@ public:
 
   // Report the characteristic fill's periodicity: the worst mismatch between
   // a corner ghost cell and its image one period away along a periodic
-  // tangential direction (nonzero with transverse terms, from AmrLevel's
-  // corner fix-up; see BCfill.cpp).  Aborts only on a non-finite ghost.
+  // tangential direction (expected 0: the transverse stencil does not cross
+  // the seam; see BCfill.cpp).  Aborts only on a non-finite ghost.
   // Runs once, from post_init or (after problem_post_restart) post_restart,
   // and only with transverse terms on (bc_nscbc_beta < 1) and a
   // characteristic face that has a periodic tangential direction.

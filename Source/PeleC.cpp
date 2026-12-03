@@ -376,13 +376,15 @@ PeleC::read_params()
       }
     }
     // The reaction-source term evaluates the chemistry rate in the fill.
-    // Without reactions it would add a source the domain does not have, and
+    // Without reactions -- do_react = 0, or ReactorNull, which integrates
+    // nothing -- it would add a source the domain does not have, and
     // GammaLaw has no rate at all (its RTY2WDOT aborts inside the kernel).
     if (bc_nscbc_beta_s < 1.0) {
-      if (!do_react) {
+      if (!nscbc_reacting()) {
         amrex::Abort(
-          "pelec.bc_nscbc_beta_s < 1 requires pelec.do_react = 1: it adds the "
-          "reaction source to the boundary model.");
+          "pelec.bc_nscbc_beta_s < 1 requires pelec.do_react = 1 with a "
+          "chem_integrator other than ReactorNull: it adds the reaction "
+          "source to the boundary model.");
       }
       if (!pc_nscbc::eos_has_reaction_rate) {
         amrex::Abort(
@@ -449,7 +451,9 @@ PeleC::read_params()
              "Source/NSCBC.H.\n";
       } else {
         amrex::Print() << "    Reaction-source correction ON, beta_s = "
-                       << bc_nscbc_beta_s << " (1 = off).\n";
+                       << bc_nscbc_beta_s << " (1 = off)"
+                       << (bc_nscbc_pin_farfield ? "; not on pinned outflows.\n"
+                                                 : ".\n");
       }
       if (
         bc_nscbc_extrap_temperature || bc_nscbc_extrap_material ||
@@ -462,8 +466,9 @@ PeleC::read_params()
       }
       if (bc_nscbc_pin_farfield) {
         amrex::Print()
-          << "    incoming acoustic PINNED to the far field; bc_nscbc_sigma "
-             "ignored.\n"
+          << "    incoming acoustic PINNED to the far field; on outflows "
+             "bc_nscbc_sigma,\n"
+          << "    bc_nscbc_beta and bc_nscbc_beta_s are ignored.\n"
           << "    Anchors to p_target + rho*c*u and does not converge under "
              "mesh refinement.\n";
       } else {
@@ -1421,7 +1426,6 @@ PeleC::post_init(amrex::Real /*stop_time*/)
     for (int lev = 1; lev <= finest; ++lev) {
       getLevel(lev).nscbc_check_fine_faces();
     }
-    nscbc_check_periodic_wrap();
   }
 
   amrex::Real dtlev = parent->dtLevel(level);
@@ -1453,6 +1457,11 @@ PeleC::post_init(amrex::Real /*stop_time*/)
 
   // Allow the user to define their own post_init functions.
   problem_post_init();
+
+  // After problem_post_init, as post_restart runs it after
+  // problem_post_restart: the check fills ghosts through bcnormal_nscbc,
+  // which may read what the problem sets up there.
+  nscbc_check_periodic_wrap();
 
 #ifdef PELE_USE_SPRAY
   postInitParticles();
