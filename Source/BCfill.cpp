@@ -194,11 +194,13 @@ struct PCHypFillExtDir
       //  * PERIODIC: the row is read in place.  FillPatch has already filled
       //    this FAB's cells beyond the seam with their periodic images
       //    (ParallelCopy / FillBoundary run before the physical BC fill), so
-      //    in place IS the image, and the result agrees bit for bit with
-      //    the one AMReX's corner fix-up computes for the same cell on its
-      //    shifted strip FAB.  (A clamp to the boundary row here left the
-      //    corners outside in two periodic directions -- which the strip
-      //    fix-up never revisits -- built from the wrong row.)
+      //    in place IS the image.  With beta = 1 the result agrees bit for
+      //    bit with the one AMReX's corner fix-up computes for the same cell
+      //    on its shifted strip FAB; with transverse terms (beta < 1) the
+      //    strip is too narrow for the tangential stencil and the two differ
+      //    (see the transverse gather below).  (A clamp to the boundary row
+      //    here left the corners outside in two periodic directions -- which
+      //    the strip fix-up never revisits -- built from the wrong row.)
       //
       //  * WALL or SYMMETRY (reflect_even scalars): the row is the mirror
       //    image of iv across that face, and the reflect_odd components are
@@ -354,10 +356,111 @@ struct PCHypFillExtDir
         s_Nm2[n] = dest(ivNm2, n);
       }
 
+      // Tangential neighbours of the boundary cell, for the transverse terms.
+      // Across a periodic direction they are read in place, as the row is:
+      // the FAB's cells beyond the seam already hold the periodic images, so
+      // only the FAB bounds clamp and the stencil is the same on both sides
+      // of the seam.  (A domain clamp there made the difference one-sided or
+      // collapsed at the seam, so the solution depended on where the seam
+      // sat.)  The exception is AmrLevel's corner fix-up, which recomputes
+      // ghosts beyond the domain in both the normal and a periodic direction
+      // on a strip only nghost wide in that direction: there the FAB clamp
+      // is what is available, and those corner ghosts differ from their
+      // images (see nscbc_check_periodic_wrap).  In a non-periodic direction
+      // the neighbours are clamped into the domain and the FAB: at a corner
+      // the clamp collapses the stencil and inv_dt falls to a one-sided
+      // spacing, or to zero if both neighbours land on the same cell.
+      // Against a tangential wall or symmetry face the missing neighbour is
+      // known exactly -- it is the wall image of the boundary cell itself -- so
+      // the centred difference is kept there and the fill stays
+      // mirror-symmetric about the wall. An EB-covered neighbour is not fluid
+      // data: the difference falls back to one-sided against the boundary cell,
+      // and both sides covered leaves nothing to difference.  That is geometry,
+      // expected wherever a wall meets the face, so it is not counted (as a
+      // covered boundary cell is not).  A neighbour the mask calls fluid but
+      // whose state is zero or non-finite is bad data: same fallback, counted
+      // as body_state.
+      //
+      // Only pressure and velocity of each neighbour reach the kernel, so
+      // the neighbour states pass through one scratch array: holding them
+      // all at once roughly doubled the stack frame of every boundary-fill
+      // kernel, used or not.  A pinned outflow ignores beta, so it gathers
+      // nothing.
+      pc_nscbc::Transverse tr;
+      if (
+        (m_nscbc_prm[idir].beta < 1.0) &&
+        ((tgt.type != pc_nscbc::Type::outflow) ||
+         !m_nscbc_prm[idir].pin_farfield)) {
+        amrex::Real s_nb[NVAR];
+        bool body = false;
+        // Primitives of side sd (0 = minus, 1 = plus) of direction d.
+        auto store = [&](const int d, const int sd, const amrex::Real* st) {
+          const pc_nscbc::CellPrim q = pc_nscbc::cell_primitives(st);
+          amrex::Real* u = (sd == 0) ? tr.um[d] : tr.up[d];
+          ((sd == 0) ? tr.pm : tr.pp)[d] = q.p;
+          for (int m = 0; m < 3; ++m) {
+            u[m] = q.u[m];
+          }
+          return q.ok;
+        };
+        for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+          if (d == idir) {
+            continue;
+          }
+          const bool per = (geom.isPeriodic(d) != 0);
+          const int dlo =
+            per ? fab_lo[d] : amrex::max<int>(domlo[d], fab_lo[d]);
+          const int dhi =
+            per ? fab_hi[d] : amrex::min<int>(domhi[d], fab_hi[d]);
+          int j[2] = {
+            amrex::max<int>(ivN[d] - 1, dlo), amrex::min<int>(ivN[d] + 1, dhi)};
+          bool ok = true;
+          for (int sd = 0; sd < 2; ++sd) {
+            const bool wall =
+              (ivN[d] == ((sd == 0) ? domlo[d] : domhi[d])) &&
+              (bc[d + sd * AMREX_SPACEDIM] == amrex::BCType::reflect_even);
+            amrex::IntVect ivt(ivN);
+            ivt[d] = j[sd];
+            if (wall) {
+              j[sd] = ivN[d] + ((sd == 0) ? -1 : 1);
+              for (int n = 0; n < NVAR; n++) {
+                const int t = (sd == 0) ? bcr[n].lo(d) : bcr[n].hi(d);
+                s_nb[n] = (t == amrex::BCType::reflect_odd) ? -s_N[n] : s_N[n];
+              }
+            } else if (j[sd] != ivN[d]) {
+              for (int n = 0; n < NVAR; n++) {
+                s_nb[n] = dest(ivt, n);
+              }
+              if (covered(ivt)) {
+                j[sd] = ivN[d];
+              } else if (pc_nscbc::is_body_state(s_nb)) {
+                body = true;
+                j[sd] = ivN[d];
+              }
+            }
+            // A side clamped or fallen back onto the boundary cell
+            // differences against the boundary cell itself.
+            ok = store(d, sd, (j[sd] == ivN[d]) ? s_N : s_nb) && ok;
+          }
+          if (j[1] == j[0]) {
+            continue;
+          }
+          if (!ok) {
+            tr.dropped = true;
+            continue;
+          }
+          tr.inv_dt[d] = 1.0 / (static_cast<amrex::Real>(j[1] - j[0]) * dx[d]);
+          tr.valid = true;
+        }
+        if (body) {
+          bump(pc_nscbc::Diag::body_state);
+        }
+      }
+
       amrex::Real s_ghost[NVAR];
       if (!pc_nscbc::apply(
             s_N, s_Nm1, s_Nm2, n_stencil, dx[idir], idir, sgn, layer, tgt,
-            m_nscbc_prm[idir], s_ghost, m_nscbc_diag)) {
+            m_nscbc_prm[idir], s_ghost, m_nscbc_diag, &tr)) {
         // The boundary cell's data is not fluid (zero EB body state): there
         // is nothing to build a characteristic state from, so this face
         // does not own the cell.  Another direction may; otherwise the
@@ -377,10 +480,12 @@ struct PCHypFillExtDir
       // faces the treatment actually reached.
       bump(pc_nscbc::Diag::count + face);
 
-      // Wall/symmetry image across a tangential face (see base above).
+      // Wall/symmetry image across a tangential face (see base above).  All
+      // three momentum components: UMZ is carried in 2-D too, and is odd at a
+      // no-slip wall there.
       for (int d = 0; d < AMREX_SPACEDIM; ++d) {
         if (mirror[d] != 0) {
-          for (int n = UMX; n < UMX + AMREX_SPACEDIM; ++n) {
+          for (int n = UMX; n <= UMZ; ++n) {
             const int t = (mirror[d] == 1) ? bcr[n].lo(d) : bcr[n].hi(d);
             if (t == amrex::BCType::reflect_odd) {
               s_ghost[n] = -s_ghost[n];
@@ -734,6 +839,282 @@ PeleC::nscbc_check_fine_faces() const
   }
 }
 
+// ---------------------------------------------------------------------------
+//  Periodic-seam report.  Measures how far the characteristic fill is from
+//  periodic where the domain is: the worst relative mismatch between ghost
+//  cells and their images one period away.  The pairs it can see are corner
+//  ghosts (beyond the domain in the normal and the periodic direction, on
+//  both sides of the seam), which AmrLevel's periodic corner fix-up
+//  recomputes on a strip only nghost wide in the periodic direction.  With
+//  transverse terms on (beta < 1) the tangential stencil is clamped at that
+//  strip's edges, so these ghosts differ from their images by an amount set
+//  by the tangential gradients (up to 6e-2 measured for a pulse with a
+//  tangential velocity bump on the seam corner); it is a property of the
+//  fix-up, not a failure, and no tolerance separates it from a broken fill.
+//  So the check REPORTS the value and aborts only on a non-finite ghost.
+//  With beta = 1 the fill is exactly periodic and the check does not run.
+//  Whether the solution is periodic is a question for a translation test
+//  (the same run with the seam moved), not for this check.  The report
+//  guards its own blind spots: beside the mismatch it prints the largest
+//  cell-to-cell variation of the boundary row near the seam, on the same
+//  per-component scales over uncovered cells (a small mismatch where that
+//  row is uniform says nothing), and a decomposition with no image pair in
+//  one FAB, or a periodic direction shorter than the ghost width, says NOT
+//  CHECKED instead of passing.  The check's own FillPatch runs the
+//  characteristic fill, so the fallback counters are saved around it: the
+//  run's NSCBC report must count only the simulation's fills.
+// ---------------------------------------------------------------------------
+void
+PeleC::nscbc_check_periodic_wrap()
+{
+  if (!bc_nscbc || (level != 0) || !(bc_nscbc_beta < 1.0)) {
+    return;
+  }
+  static bool done = false;
+  if (done) {
+    return;
+  }
+
+  const amrex::Box& dom = geom.Domain();
+  auto characteristic = [&](const int dir, const int side) {
+    const int t = (side == 0) ? phys_bc.lo(dir) : phys_bc.hi(dir);
+    return (t == PCPhysBCType::inflow) || (t == PCPhysBCType::user_bc);
+  };
+
+  bool relevant = false;
+  for (int idir = 0; idir < AMREX_SPACEDIM; ++idir) {
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+      relevant =
+        relevant || ((characteristic(idir, 0) || characteristic(idir, 1)) &&
+                     (d != idir) && geom.isPeriodic(d));
+    }
+  }
+  if (!relevant) {
+    return;
+  }
+  done = true;
+
+  const int ng = numGrow();
+  amrex::MultiFab S(grids, dmap, NVAR, ng, amrex::MFInfo(), Factory());
+  amrex::Vector<amrex::Long> saved_diag;
+  if (nscbc_diag_p != nullptr) {
+    saved_diag.resize(nscbc_diag().size());
+    amrex::Gpu::copy(
+      amrex::Gpu::deviceToHost, nscbc_diag().begin(), nscbc_diag().end(),
+      saved_diag.begin());
+    amrex::Gpu::streamSynchronize();
+  }
+  FillPatch(*this, S, ng, state[State_Type].curTime(), State_Type, 0, NVAR);
+  if (nscbc_diag_p != nullptr) {
+    amrex::Gpu::copy(
+      amrex::Gpu::hostToDevice, saved_diag.begin(), saved_diag.end(),
+      nscbc_diag().begin());
+    amrex::Gpu::streamSynchronize();
+  }
+
+  const amrex::Real big = std::numeric_limits<amrex::Real>::max();
+  const amrex::Real tiny = std::numeric_limits<amrex::Real>::min();
+
+  // One scale per component, taken over the whole field rather than
+  // pointwise: a component that is legitimately near zero at the seam (normal
+  // momentum where u_n ~ 0) would otherwise turn an O(1e-3) absolute residual
+  // into an O(1) relative one.  Momentum components share the momentum-vector
+  // scale and species densities share the density scale, so a trace species or
+  // a stagnant velocity component is measured against the flow it sits in.
+  // All three momentum components are grouped (UMZ is carried in 2-D too, and
+  // is zero there).  A component that is zero over the whole field (an
+  // unused passive, say) has no scale of its own: it is measured against
+  // the density, since every passive is stored as rho * phi.  Without that,
+  // its scale fell to DBL_MIN and any roundoff in it failed the check.
+  amrex::Vector<amrex::Real> h_scale(NVAR);
+  for (int n = 0; n < NVAR; n++) {
+    h_scale[n] = S.norminf(n, ng);
+  }
+  amrex::Real mom_scale = 0.0;
+  for (int n = UMX; n <= UMZ; n++) {
+    mom_scale = amrex::max<amrex::Real>(mom_scale, h_scale[n]);
+  }
+  const amrex::Real rho_scale = amrex::max<amrex::Real>(h_scale[URHO], tiny);
+  for (int n = UMX; n <= UMZ; n++) {
+    h_scale[n] = mom_scale;
+  }
+  for (int n = UFS; n < UFS + NUM_SPECIES; n++) {
+    h_scale[n] = rho_scale;
+  }
+  for (int n = 0; n < NVAR; n++) {
+    if (!(h_scale[n] > 0.0)) {
+      h_scale[n] = rho_scale;
+    }
+  }
+  amrex::Gpu::DeviceVector<amrex::Real> d_scale(NVAR);
+  amrex::Gpu::copy(
+    amrex::Gpu::hostToDevice, h_scale.begin(), h_scale.end(), d_scale.begin());
+  const amrex::Real* scale = d_scale.data();
+
+  // Below this the boundary row near the seam is uniform to roundoff.
+  const amrex::Real uniform_tol =
+    100.0 * std::numeric_limits<amrex::Real>::epsilon();
+
+  for (int idir = 0; idir < AMREX_SPACEDIM; ++idir) {
+    for (int side = 0; side < 2; ++side) {
+      if (!characteristic(idir, side)) {
+        continue;
+      }
+      const int N_pos = (side == 0) ? dom.smallEnd(idir) : dom.bigEnd(idir);
+
+      for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        if ((d == idir) || (!geom.isPeriodic(d))) {
+          continue;
+        }
+        amrex::Print() << "  NSCBC periodic-seam check: dir " << idir
+                       << (side == 0 ? " lo" : " hi")
+                       << ", periodic tangential dir " << d << " -- ";
+        const int n_d = dom.length(d);
+        if (n_d < ng) {
+          // The image slab would fold over itself.
+          amrex::Print() << "NOT CHECKED: the domain is " << n_d
+                         << " cells across in direction " << d
+                         << ", fewer than the " << ng << " ghost cells.\n";
+          continue;
+        }
+
+        // The ghost cells of this face beyond the domain in d, above the
+        // seam (image n_d cells below) and below it (image n_d cells above).
+        // Both are ghosts of this face, and AMReX's fix-up fills each side
+        // from its own strip.
+        amrex::Box reg[2];
+        amrex::IntVect img[2];
+        for (auto& r : reg) {
+          r = amrex::grow(dom, ng);
+          if (side == 0) {
+            r.setBig(idir, dom.smallEnd(idir) - 1);
+          } else {
+            r.setSmall(idir, dom.bigEnd(idir) + 1);
+          }
+        }
+        reg[0].setSmall(d, dom.bigEnd(d) + 1);
+        reg[0].setBig(d, dom.bigEnd(d) + ng);
+        img[0] = -n_d * amrex::IntVect::TheDimensionVector(d);
+        reg[1].setSmall(d, dom.smallEnd(d) - ng);
+        reg[1].setBig(d, dom.smallEnd(d) - 1);
+        img[1] = n_d * amrex::IntVect::TheDimensionVector(d);
+
+        // The boundary row near the seam, each cell paired with its
+        // neighbour one up in d: ng cells in from either end of the domain.
+        amrex::Box seam_row[2];
+        for (auto& r : seam_row) {
+          r = dom;
+          r.setSmall(idir, N_pos);
+          r.setBig(idir, N_pos);
+        }
+        seam_row[0].setSmall(d, dom.bigEnd(d) - ng);
+        seam_row[0].setBig(d, dom.bigEnd(d) - 1);
+        seam_row[1].setSmall(d, dom.smallEnd(d));
+        seam_row[1].setBig(d, dom.smallEnd(d) + ng - 1);
+        const amrex::IntVect ed = amrex::IntVect::TheDimensionVector(d);
+
+        amrex::ReduceOps<
+          amrex::ReduceOpMax, amrex::ReduceOpSum, amrex::ReduceOpMax>
+          op;
+        amrex::ReduceData<amrex::Real, amrex::Long, amrex::Real> rd(op);
+        using RT = typename decltype(rd)::Type;
+
+        for (amrex::MFIter mfi(S); mfi.isValid(); ++mfi) {
+          auto const& a = S.const_array(mfi);
+          auto const& vf = vfrac.const_array(mfi);
+          const amrex::Box& fbx = mfi.fabbox();
+          const amrex::Box& vbx = mfi.validbox();
+
+          for (int h = 0; h < 2; ++h) {
+            // The image pairs this FAB holds both halves of.
+            const amrex::IntVect im = img[h];
+            amrex::Box sh(fbx);
+            sh.shift(-im);
+            const amrex::Box pbx = fbx & reg[h] & sh;
+            if (!pbx.isEmpty()) {
+              op.eval(pbx, rd, [=] AMREX_GPU_DEVICE(int i, int j, int k) -> RT {
+                amrex::ignore_unused(k); // 2-D: AMREX_D_DECL drops it
+                const amrex::IntVect iv(AMREX_D_DECL(i, j, k));
+                const amrex::IntVect iw = iv + im;
+                amrex::Real e = 0.0;
+                for (int n = 0; n < NVAR; n++) {
+                  const amrex::Real u = a(iv, n);
+                  const amrex::Real v = a(iw, n);
+                  // A non-finite ghost must fail the check, not vanish
+                  // into max(e, NaN) == e.
+                  if (!amrex::Math::isfinite(u) || !amrex::Math::isfinite(v)) {
+                    e = big;
+                    break;
+                  }
+                  e = amrex::max<amrex::Real>(
+                    e, amrex::Math::abs(u - v) / scale[n]);
+                }
+                return {e, amrex::Long(1), 0.0};
+              });
+            }
+
+            // Valid, uncovered data: whether the check above could have
+            // failed.
+            amrex::Box row = seam_row[h] & vbx;
+            row.setBig(d, amrex::min<int>(row.bigEnd(d), vbx.bigEnd(d) - 1));
+            if (row.ok()) {
+              op.eval(row, rd, [=] AMREX_GPU_DEVICE(int i, int j, int k) -> RT {
+                amrex::ignore_unused(k);
+                const amrex::IntVect iv(AMREX_D_DECL(i, j, k));
+                const amrex::IntVect iw = iv + ed;
+                amrex::Real e = 0.0;
+                if ((vf(iv) > 0.0) && (vf(iw) > 0.0)) {
+                  for (int n = 0; n < NVAR; n++) {
+                    e = amrex::max<amrex::Real>(
+                      e, amrex::Math::abs(a(iw, n) - a(iv, n)) / scale[n]);
+                  }
+                }
+                return {0.0, amrex::Long(0), e};
+              });
+            }
+          }
+        }
+
+        auto hv = rd.value(op);
+        amrex::Real worst = amrex::get<0>(hv);
+        amrex::Long npairs = amrex::get<1>(hv);
+        amrex::Real variation = amrex::get<2>(hv);
+        amrex::ParallelDescriptor::ReduceRealMax(worst);
+        amrex::ParallelDescriptor::ReduceLongSum(npairs);
+        amrex::ParallelDescriptor::ReduceRealMax(variation);
+
+        // Relative to each component's field scale (see h_scale above).
+        if (worst >= big) {
+          amrex::Print() << "FAILED\n";
+          amrex::Abort(
+            "NSCBC periodic-seam check FAILED on direction " +
+            std::to_string(idir) + " " + (side == 0 ? "lo" : "hi") +
+            " with periodic tangential direction " + std::to_string(d) +
+            ": a non-finite ghost cell next to the seam.");
+        }
+        if (npairs == 0) {
+          amrex::Print()
+            << "NOT CHECKED: no box holds a ghost cell and its image "
+               "together.  Raise amr.max_grid_size in direction "
+            << d << " to span the domain if you want this measured.\n";
+        } else {
+          amrex::Print() << npairs
+                         << " corner image pairs, worst relative mismatch "
+                         << worst
+                         << " (largest boundary-row cell-to-cell variation "
+                            "near the seam "
+                         << variation << ")\n";
+          if (variation <= uniform_tol) {
+            amrex::Print()
+              << "    (the boundary row is uniform near the seam, so this "
+                 "measurement says nothing.)\n";
+          }
+        }
+      }
+    }
+  }
+}
+
 pc_nscbc::Params
 PeleC::nscbc_params(const int idir)
 {
@@ -742,6 +1123,7 @@ PeleC::nscbc_params(const int idir)
   p.relax_u = bc_nscbc_relax_u;
   p.relax_t = bc_nscbc_relax_t;
   p.order = bc_nscbc_order;
+  p.beta = bc_nscbc_beta;
   p.pin_farfield = bc_nscbc_pin_farfield;
   // Only the ratio sigma/L_ref is physical.  L_ref is fixed to the domain
   // extent along the boundary normal so that sigma keeps the meaning it has
@@ -934,15 +1316,16 @@ PeleC::nscbc_report_diagnostics(const int step)
   const amrex::Long total =
     h[pc_nscbc::Diag::reversed] + h[pc_nscbc::Diag::body_state] +
     h[pc_nscbc::Diag::eos_failure] + h[pc_nscbc::Diag::floored] +
-    h[pc_nscbc::Diag::stencil_short] + h[pc_nscbc::Diag::target_incomplete] +
-    h[pc_nscbc::Diag::passive_unset];
+    h[pc_nscbc::Diag::transverse_drop] + h[pc_nscbc::Diag::stencil_short] +
+    h[pc_nscbc::Diag::target_incomplete] + h[pc_nscbc::Diag::passive_unset];
   if (amrex::ParallelDescriptor::IOProcessor() && (total > 0 || verbose > 1)) {
     amrex::Print() << "  NSCBC fallbacks since last report:" << "  supersonic "
                    << h[pc_nscbc::Diag::supersonic] << ",  flow reversal "
                    << h[pc_nscbc::Diag::reversed] << ",  EB covered stencil "
                    << h[pc_nscbc::Diag::body_state] << ",  EOS failure "
                    << h[pc_nscbc::Diag::eos_failure] << ",  floored "
-                   << h[pc_nscbc::Diag::floored] << ",  short stencil "
+                   << h[pc_nscbc::Diag::floored] << ",  transverse dropped "
+                   << h[pc_nscbc::Diag::transverse_drop] << ",  short stencil "
                    << h[pc_nscbc::Diag::stencil_short]
                    << ",  target incomplete "
                    << h[pc_nscbc::Diag::target_incomplete]

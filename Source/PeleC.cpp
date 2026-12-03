@@ -415,9 +415,20 @@ PeleC::read_params()
     if (amrex::ParallelDescriptor::IOProcessor()) {
       amrex::Print()
         << "\n  NSCBC: characteristic boundary treatment ENABLED (advective "
-           "ghost fill).\n"
-        << "    This is the 1-D-normal LODI limit: no transverse terms and no\n"
-        << "    reaction-source correction. Place outflows away from flames,\n"
+           "ghost fill).\n";
+      if (bc_nscbc_beta >= 1.0) {
+        amrex::Print()
+          << "    1-D-normal LODI limit (beta = 1): no transverse terms.\n";
+      } else if (bc_nscbc_beta < 0.0) {
+        amrex::Print() << "    Transverse terms weighted by the outward-normal "
+                          "Mach number |u_n|/c (beta < 0).\n";
+      } else {
+        amrex::Print() << "    Transverse terms ON, beta = " << bc_nscbc_beta
+                       << " (1 = off, 0 = full).\n";
+      }
+      amrex::Print()
+        << "    No reaction-source correction: place outflows away from "
+           "flames,\n"
         << "    shear layers and composition fronts. See Source/NSCBC.H.\n";
       if (bc_nscbc_pin_farfield) {
         amrex::Print()
@@ -1288,7 +1299,10 @@ PeleC::post_restart()
     PeleC::h_prob_parm_device + 1, PeleC::d_prob_parm_device);
 
   // A restart runs neither post_init nor post_regrid, so the warning about
-  // refined grids on a characteristic face has to be issued from here.
+  // refined grids on a characteristic face, and the periodic-seam check (a
+  // restart may switch bc_nscbc on or change beta or the grids), have to be
+  // issued from here.  The seam check fills ghost cells through
+  // bcnormal_nscbc, so it waits for problem_post_restart below.
   nscbc_check_fine_faces();
 
 #ifdef PELE_USE_SPRAY
@@ -1317,6 +1331,10 @@ PeleC::post_restart()
   init_diagnostics();
 
   problem_post_restart();
+
+  if (level == 0) {
+    nscbc_check_periodic_wrap();
+  }
 }
 
 void
@@ -1373,6 +1391,7 @@ PeleC::post_init(amrex::Real /*stop_time*/)
     for (int lev = 1; lev <= finest; ++lev) {
       getLevel(lev).nscbc_check_fine_faces();
     }
+    nscbc_check_periodic_wrap();
   }
 
   amrex::Real dtlev = parent->dtLevel(level);

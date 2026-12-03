@@ -33,18 +33,25 @@
 //  directly.  The gradient form gives L_in an additive slot for the
 //  transverse terms (beta) and the reaction source (beta_s); a hard pin of
 //  R_- has none.  The fill is a pure algebraic function of the current
-//  interior state: idempotent under repeated FillPatch calls,
-//  bit-reproducible across restarts and decompositions.
+//  interior state: idempotent under repeated FillPatch calls and
+//  bit-reproducible across restarts.  It is NOT in general independent of
+//  the box layout: the normal stencil is cut to the FAB (a thin coarse patch
+//  in FillPatchTwoLevels drops to first order), and with beta < 1 the
+//  tangential stencil is cut to the FAB too, so the outermost tangential
+//  ghost column of a FAB differences one-sidedly where its neighbour
+//  differences centred.
 //
 //  SIGNS.  Every user-facing coefficient (sigma, relax_u, relax_t) is
 //  positive; all sign handling is internal and Params::validate() rejects
-//  negatives.
+//  negatives.  The one exception is beta, where a negative value selects
+//  the pointwise outward-normal Mach weighting |u_n|/c (the legacy Fortran
+//  used |u|/c).
 //
 //  GPU.  Finiteness guards use amrex::Math::isfinite, never std::isfinite
 //  (SYCL fast-math makes the latter constant-false, which would silently
 //  degrade every fill to a zero-gradient copy).  No allocation, no virtual
 //  dispatch, no printf/Abort on the device path; fallbacks are counted via
-//  atomics (see Diag).  Stack footprint is order 10*NVAR doubles per thread
+//  atomics (see Diag).  Stack footprint is order 12*NVAR doubles per thread
 //  and will spill past the register budget for large mechanisms; tolerable
 //  because the launch covers only a thin ghost region.
 //
@@ -94,6 +101,23 @@ struct Params
   // Inflow temperature and tangential-velocity relaxation.
   amrex::Real relax_t = 0.2;
 
+  // Weight on the transverse terms in the modelled incoming acoustic:
+  //     L_in = K (phi - phi_target) - (1 - beta) * T_transverse
+  //   1 discards them (the 1-D-normal LODI limit, and the default: enabling
+  //   them is an opt-in change), 0 includes them fully, < 0 selects the
+  //   pointwise OUTWARD-NORMAL Mach number, min(|u_n| / c, 1).  (The legacy
+  //   Fortran used the velocity magnitude |u| / c; this is not that.)
+  //
+  // Exact blend for a plane acoustic wave at angle theta in gas at rest:
+  // beta_opt = 1 - cos(theta)/(1+cos(theta)) -- 0.5 head-on, toward 1 at
+  // grazing.  The circular-pulse optimum (0.8) agrees; the convected vortex
+  // is outside that derivation and its 0.5 is empirical.  The response is
+  // asymmetric: beta = 0 goes unstable on a vortex and the outward-normal
+  // Mach (beta < 0) is worse than no correction.  A wrong beta is more
+  // dangerous than an absent one: start at 0.5, raise toward 1 for grazing
+  // incidence.
+  amrex::Real beta = 1.0;
+
   // Boundary-normal reference length, probhi[idir] - problo[idir].  Filled per
   // face by the caller.  Only the ratio sigma/L_ref is physical, so this is
   // not a user knob; it exists so that sigma keeps its literature meaning.
@@ -134,6 +158,12 @@ struct Params
     }
     if (bad(relax_t)) {
       why = "bc_nscbc_relax_t must be finite and >= 0";
+      return false;
+    }
+    if (!(beta <= 1.0) || !amrex::Math::isfinite(beta)) {
+      why = "bc_nscbc_beta must be finite and <= 1 (1 discards the transverse "
+            "terms, 0 includes them fully, negative selects the outward-normal "
+            "Mach number)";
       return false;
     }
     if ((order != 1) && (order != 2)) {
@@ -198,6 +228,30 @@ struct Target
 };
 
 // ---------------------------------------------------------------------------
+//  Tangential neighbours of the BOUNDARY CELL, for the transverse terms
+//      T_in = sum_t [ u_t (dp/dt - rho c du_out/dt) ] + rho c^2 sum_t du_t/dt
+//  (derivatives at the boundary cell; the outward frame absorbs the lo/hi
+//  sign flip; rho c^2 is the papers' gamma p).  The caller (the transverse
+//  gather in PCHypFillExtDir::nscbc_fill, BCfill.cpp) picks the neighbours
+//  and hands over only the primitives the terms use -- pressure and velocity
+//  -- rather than the full states, which keeps the fill kernel's stack small.
+//  The spacing arrives as an explicit reciprocal, zero when a collapsed
+//  corner stencil or an unusable neighbour leaves nothing to difference in
+//  that direction.  dropped marks a direction whose neighbour primitives
+//  could not be evaluated (counted once per cell as transverse_drop).
+// ---------------------------------------------------------------------------
+struct Transverse
+{
+  amrex::Real pm[AMREX_SPACEDIM] = {};
+  amrex::Real pp[AMREX_SPACEDIM] = {};
+  amrex::Real um[AMREX_SPACEDIM][3] = {};
+  amrex::Real up[AMREX_SPACEDIM][3] = {};
+  amrex::Real inv_dt[AMREX_SPACEDIM] = {};
+  bool valid = false;
+  bool dropped = false;
+};
+
+// ---------------------------------------------------------------------------
 //  Diagnostic counters.  Every fallback is counted; a silent fallback is a
 //  bug that will not be found.  Storage is amrex::Long, not int: the
 //  counters are reset only when reported (at least every 100 coarse steps,
@@ -219,6 +273,9 @@ enum : int {
   body_state,        // an EB-covered cell was found in the stencil
   eos_failure,       // an EOS call returned a non-finite or non-positive value
   floored,           // a positivity floor was hit
+  transverse_drop,   // a transverse derivative was unavailable or unusable
+                     // (non-fluid neighbour primitives, or a non-finite
+                     // result): that term was left out of the incoming wave
   stencil_short,     // the FAB held fewer interior cells along the normal
                      // than the extrapolation order wants (the coarse patch
                      // under a fine grid on the face): the order dropped to
@@ -505,7 +562,8 @@ apply(
   Target const& tgt,
   Params const& prm,
   amrex::Real s_ghost[NVAR],
-  amrex::Long* diag = nullptr) noexcept
+  amrex::Long* diag = nullptr,
+  Transverse const* tr = nullptr) noexcept
 {
   auto eos = pele::physics::PhysicsType::eos();
 
@@ -732,6 +790,48 @@ apply(
       ? 1.0
       : amrex::max<amrex::Real>(0.0, 1.0 + u_out_N / (1.0e-3 * c_N));
 
+  // Transverse contribution to the modelled incoming wave.  Additive on the
+  // amplitude, which is exactly why the relaxation is written as a gradient
+  // increment: there is a well-defined slot for it here, and none at all in a
+  // hard far-field pin of R_-.
+  amrex::Real beta = prm.beta;
+  if (beta < 0.0) {
+    beta = amrex::min<amrex::Real>(std::abs(mach), 1.0);
+  }
+  amrex::Real T_in = 0.0;
+  if ((tr != nullptr) && (beta < 1.0) && !(outflow_face && prm.pin_farfield)) {
+    // Counted at most once per cell, however many directions were lost.
+    bool drop = tr->dropped;
+    if (tr->valid) {
+      amrex::Real div_ut = 0.0;
+      for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        if ((d == idir) || (tr->inv_dt[d] == 0.0)) {
+          continue;
+        }
+        const amrex::Real dpdt = (tr->pp[d] - tr->pm[d]) * tr->inv_dt[d];
+        // du_out/dt: the normal velocity in the OUTWARD frame, differentiated
+        // along the tangential direction.  The n_sgn here is what turns the
+        // legacy hi-face T1 and lo-face T4 into one expression.
+        const amrex::Real duodt =
+          n_sgn * (tr->up[d][idir] - tr->um[d][idir]) * tr->inv_dt[d];
+        const amrex::Real dutdt = (tr->up[d][d] - tr->um[d][d]) * tr->inv_dt[d];
+        T_in += qN.u[d] * (dpdt - rho_c * duodt);
+        div_ut += dutdt;
+      }
+      // rho c^2, from the c already in hand.  It equals G p for every
+      // PelePhysics EOS (SRK's RTY2G returns the isentropic exponent
+      // rho c^2 / p, not cp/cv), so this only saves the EOS call.
+      T_in += rho_c * c_N * div_ut;
+      if (!amrex::Math::isfinite(T_in)) {
+        T_in = 0.0;
+        drop = true;
+      }
+    }
+    if (drop) {
+      bump(Diag::transverse_drop);
+    }
+  }
+
   amrex::Real Rm_g;
   if (outflow_face && prm.pin_farfield) {
     // Hard far-field pin: R_- takes its far-field value (u_out = 0,
@@ -756,6 +856,7 @@ apply(
       // velocity rate through the incoming invariant alone needs twice it.
       L_in += 2.0 * rho_c * (n_sgn * tgt.dudt);
     }
+    L_in -= (1.0 - beta) * T_in;
     // There is deliberately NO diffusive source term on L_in.  The
     // ghost-cell form does not have the flux-form's viscous-condition gap:
     // the diffusion operator reads these ghost cells, so the ghost closure

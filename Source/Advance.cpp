@@ -325,6 +325,13 @@ PeleC::do_sdc_iteration(
     if (do_spray_particles && level > 0) {
       nGrowDiff = amrex::max<int>(nGrowDiff, nGrow_FP_border);
     }
+    // With transverse terms the characteristic fill reads tangential
+    // neighbours of the outermost requested ghost layer.  On a fine level
+    // FillPatcherFill refreshes only the requested layers, so a narrower
+    // fill than the t^n one would read t^n data there: fill as wide.
+    if (bc_nscbc && (bc_nscbc_beta < 1.0) && (level > 0) && fill_Sborder) {
+      nGrowDiff = amrex::max<int>(nGrowDiff, nGrow_FP_border);
+    }
     FillPatcherFill(Sborder, 0, NVAR, nGrowDiff, time + dt, State_Type, 0);
   }
   if (do_diffuse) {
