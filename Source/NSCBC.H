@@ -43,13 +43,15 @@
 //
 //  SIGNS.  Every user-facing coefficient (sigma, relax_u, relax_t) is
 //  positive; all sign handling is internal and Params::validate() rejects
-//  negatives.
+//  negatives.  The one exception is beta, where a negative value selects
+//  the pointwise outward-normal Mach weighting |u_n|/c (the legacy Fortran
+//  used |u|/c).
 //
 //  GPU.  Finiteness guards use amrex::Math::isfinite, never std::isfinite
 //  (SYCL fast-math makes the latter constant-false, which would silently
 //  degrade every fill to a zero-gradient copy).  No allocation, no virtual
 //  dispatch, no printf/Abort on the device path; fallbacks are counted via
-//  atomics (see Diag).  Stack footprint is order 10*NVAR doubles per thread
+//  atomics (see Diag).  Stack footprint is order 12*NVAR doubles per thread
 //  and will spill past the register budget for large mechanisms; tolerable
 //  because the launch covers only a thin ghost region.
 //
@@ -229,17 +231,24 @@ struct Target
 //  Tangential neighbours of the BOUNDARY CELL, for the transverse terms
 //      T_in = sum_t [ u_t (dp/dt - rho c du_out/dt) ] + rho c^2 sum_t du_t/dt
 //  (derivatives at the boundary cell; the outward frame absorbs the lo/hi
-//  sign flip; rho c^2 is the papers' gamma p).  Neighbour indexing is the
-//  caller's -- see tang_range() in BCfill.cpp -- and the spacing arrives as
-//  an explicit reciprocal, zero when a collapsed corner stencil leaves
-//  nothing to difference.
+//  sign flip; rho c^2 is the papers' gamma p).  The caller (the transverse
+//  gather in PCHypFillExtDir::nscbc_fill, BCfill.cpp) picks the neighbours
+//  and hands over only the primitives the terms use -- pressure and velocity
+//  -- rather than the full states, which keeps the fill kernel's stack small.
+//  The spacing arrives as an explicit reciprocal, zero when a collapsed
+//  corner stencil or an unusable neighbour leaves nothing to difference in
+//  that direction.  dropped marks a direction whose neighbour primitives
+//  could not be evaluated (counted once per cell as transverse_drop).
 // ---------------------------------------------------------------------------
 struct Transverse
 {
-  const amrex::Real* sm[AMREX_SPACEDIM] = {};
-  const amrex::Real* sp[AMREX_SPACEDIM] = {};
+  amrex::Real pm[AMREX_SPACEDIM] = {};
+  amrex::Real pp[AMREX_SPACEDIM] = {};
+  amrex::Real um[AMREX_SPACEDIM][3] = {};
+  amrex::Real up[AMREX_SPACEDIM][3] = {};
   amrex::Real inv_dt[AMREX_SPACEDIM] = {};
   bool valid = false;
+  bool dropped = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -790,43 +799,35 @@ apply(
     beta = amrex::min<amrex::Real>(std::abs(mach), 1.0);
   }
   amrex::Real T_in = 0.0;
-  if ((tr != nullptr) && tr->valid && (beta < 1.0)) {
-    amrex::Real div_ut = 0.0;
-    bool any = false;
-    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
-      if (
-        (d == idir) || (tr->sm[d] == nullptr) || (tr->sp[d] == nullptr) ||
-        (tr->inv_dt[d] == 0.0)) {
-        continue;
+  if ((tr != nullptr) && (beta < 1.0) && !(outflow_face && prm.pin_farfield)) {
+    // Counted at most once per cell, however many directions were lost.
+    bool drop = tr->dropped;
+    if (tr->valid) {
+      amrex::Real div_ut = 0.0;
+      for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        if ((d == idir) || (tr->inv_dt[d] == 0.0)) {
+          continue;
+        }
+        const amrex::Real dpdt = (tr->pp[d] - tr->pm[d]) * tr->inv_dt[d];
+        // du_out/dt: the normal velocity in the OUTWARD frame, differentiated
+        // along the tangential direction.  The n_sgn here is what turns the
+        // legacy hi-face T1 and lo-face T4 into one expression.
+        const amrex::Real duodt =
+          n_sgn * (tr->up[d][idir] - tr->um[d][idir]) * tr->inv_dt[d];
+        const amrex::Real dutdt = (tr->up[d][d] - tr->um[d][d]) * tr->inv_dt[d];
+        T_in += qN.u[d] * (dpdt - rho_c * duodt);
+        div_ut += dutdt;
       }
-      const CellPrim qm = cell_primitives(tr->sm[d]);
-      const CellPrim qp = cell_primitives(tr->sp[d]);
-      if (!qm.ok || !qp.ok) {
-        bump(Diag::transverse_drop);
-        continue;
-      }
-      const amrex::Real dpdt = (qp.p - qm.p) * tr->inv_dt[d];
-      // du_out/dt: the normal velocity in the OUTWARD frame, differentiated
-      // along the tangential direction.  The n_sgn here is what turns the
-      // legacy hi-face T1 and lo-face T4 into one expression.
-      const amrex::Real duodt =
-        n_sgn * (qp.u[idir] - qm.u[idir]) * tr->inv_dt[d];
-      const amrex::Real dutdt = (qp.u[d] - qm.u[d]) * tr->inv_dt[d];
-      T_in += qN.u[d] * (dpdt - rho_c * duodt);
-      div_ut += dutdt;
-      any = true;
-    }
-    if (any) {
       // rho c^2, from the c already in hand.  It equals G p for every
       // PelePhysics EOS (SRK's RTY2G returns the isentropic exponent
       // rho c^2 / p, not cp/cv), so this only saves the EOS call.
       T_in += rho_c * c_N * div_ut;
-    } else {
-      T_in = 0.0;
-      bump(Diag::transverse_drop);
+      if (!amrex::Math::isfinite(T_in)) {
+        T_in = 0.0;
+        drop = true;
+      }
     }
-    if (!amrex::Math::isfinite(T_in)) {
-      T_in = 0.0;
+    if (drop) {
       bump(Diag::transverse_drop);
     }
   }

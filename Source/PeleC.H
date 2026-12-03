@@ -129,8 +129,9 @@ public:
   // a corner ghost cell and its image one period away along a periodic
   // tangential direction (nonzero with transverse terms, from AmrLevel's
   // corner fix-up; see BCfill.cpp).  Aborts only on a non-finite ghost.
-  // Runs once, from post_init, and only when a characteristic face has a
-  // periodic tangential direction.
+  // Runs once, from post_init or (after problem_post_restart) post_restart,
+  // and only with transverse terms on (bc_nscbc_beta < 1) and a
+  // characteristic face that has a periodic tangential direction.
   void nscbc_check_periodic_wrap();
 
   // Restart from a checkpoint file.
