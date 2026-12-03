@@ -124,7 +124,7 @@ amrex_probinit(
     const size_t nx = PeleC::h_prob_parm_device->inres;
     const size_t ny = PeleC::h_prob_parm_device->inres;
     const size_t nz = PeleC::h_prob_parm_device->inres;
-    amrex::Vector<double> data(nx * ny * nz * 6);
+    amrex::Vector<double> data;
     if (PeleC::h_prob_parm_device->binfmt) {
       read_binary(PeleC::prob_parm_host->iname, nx, ny, nz, 6, data);
     } else {
@@ -140,7 +140,7 @@ amrex_probinit(
     PeleC::prob_parm_host->vinput.resize(nx * ny * nz);
     PeleC::prob_parm_host->h_winput.resize(nx * ny * nz);
     PeleC::prob_parm_host->winput.resize(nx * ny * nz);
-    for (int i = 0; i < PeleC::prob_parm_host->h_xinput.size(); i++) {
+    for (long i = 0; i < PeleC::prob_parm_host->h_xinput.size(); i++) {
       PeleC::prob_parm_host->h_xinput[i] =
         (data[0 + i * 6] + PeleC::h_prob_parm_device->offset) /
         PeleC::h_prob_parm_device->lscale;
@@ -158,7 +158,7 @@ amrex_probinit(
     // Get the xarray table and the differences.
     PeleC::prob_parm_host->h_xarray.resize(nx);
     PeleC::prob_parm_host->xarray.resize(nx);
-    for (int i = 0; i < PeleC::prob_parm_host->h_xarray.size(); i++) {
+    for (long i = 0; i < PeleC::prob_parm_host->h_xarray.size(); i++) {
       PeleC::prob_parm_host->h_xarray[i] = PeleC::prob_parm_host->h_xinput[i];
     }
     PeleC::prob_parm_host->h_xdiff.resize(nx);

@@ -52,23 +52,17 @@ amrex_probinit(
       (pp_dev.nx > 1) && (pp_dev.nvars > max_col),
       "prob.nx must be > 1 and prob.nvars must exceed every input column "
       "index");
-    const auto nx = static_cast<std::size_t>(PeleC::h_prob_parm_device->nx);
-    const auto nvars =
-      static_cast<std::size_t>(PeleC::h_prob_parm_device->nvars);
-    const std::size_t ninput = nx * nvars;
+    const auto nx = static_cast<std::size_t>(pp_dev.nx);
+    const auto nvars = static_cast<std::size_t>(pp_dev.nvars);
+    const auto input_x = static_cast<std::size_t>(pp_dev.input_x);
 
-    amrex::Vector<double> data(ninput); /* this needs to be double */
+    amrex::Vector<double> data; /* this needs to be double */
     read_csv(PeleC::prob_parm_host->iname, nx, 1, 1, nvars, data);
 
-    PeleC::prob_parm_host->h_input.resize(ninput);
+    PeleC::prob_parm_host->h_input.assign(data.begin(), data.end());
     PeleC::prob_parm_host->h_dxinput.resize(nx);
     PeleC::prob_parm_host->h_xarray.resize(nx);
-    for (std::size_t i = 0; i < ninput; i++) {
-      PeleC::prob_parm_host->h_input[i] = data[i];
-    }
     const amrex::Real m2cm = 100.0;
-    const auto input_x =
-      static_cast<std::size_t>(PeleC::h_prob_parm_device->input_x);
     for (std::size_t i = 0; i < nx; i++) {
       PeleC::prob_parm_host->h_input[input_x + i * nvars] *= m2cm;
       PeleC::prob_parm_host->h_xarray[i] =
@@ -172,6 +166,22 @@ amrex_probinit(
 }
 }
 
+namespace {
+// Maximum temperature over all levels, reduced onto the IO processor
+amrex::Real
+max_temp_all_levels(amrex::Amr& amr, const amrex::Real time)
+{
+  amrex::Real max_temp = std::numeric_limits<amrex::Real>::lowest();
+  for (int lev = 0; lev <= amr.finestLevel(); lev++) {
+    auto& pc_lev = static_cast<PeleC&>(amr.getLevel(lev));
+    max_temp = amrex::max(max_temp, pc_lev.maxDerive("Temp", time, true));
+  }
+  amrex::ParallelDescriptor::ReduceRealMax(
+    max_temp, amrex::ParallelDescriptor::IOProcessorNumber());
+  return max_temp;
+}
+} // namespace
+
 void
 PeleC::problem_post_timestep()
 {
@@ -180,11 +190,7 @@ PeleC::problem_post_timestep()
     return;
   }
 
-  bool local_flag = true;
-
-  int finest_level = parent->finestLevel();
   amrex::Real time = state[State_Type].curTime();
-  amrex::Real max_temp = std::numeric_limits<amrex::Real>::lowest();
   int datwidth = 14;
   int datprecision = 6;
 
@@ -193,14 +199,7 @@ PeleC::problem_post_timestep()
       amrex::Print() << "... Problem post timestep" << std::endl;
     }
 
-    for (int lev = 0; lev <= finest_level; lev++) {
-      max_temp = amrex::max<amrex::Real>(
-        max_temp, getLevel(lev).maxDerive("Temp", time, local_flag));
-    }
-
-    // Reductions
-    amrex::ParallelDescriptor::ReduceRealMax(
-      &max_temp, 1, amrex::ParallelDescriptor::IOProcessorNumber());
+    const amrex::Real max_temp = max_temp_all_levels(*parent, time);
 
     if (amrex::ParallelDescriptor::IOProcessor()) {
       amrex::Print() << "TIME= " << time << " MAX TEMP  = " << max_temp << '\n';
@@ -227,23 +226,12 @@ PeleC::problem_post_init()
     return;
   }
 
-  bool local_flag = true;
-
-  int finest_level = parent->finestLevel();
   amrex::Real time = state[State_Type].curTime();
-  amrex::Real max_temp = std::numeric_limits<amrex::Real>::lowest();
   int datwidth = 14;
   int datprecision = 6;
 
   if (level == 0) {
-    for (int lev = 0; lev <= finest_level; lev++) {
-      max_temp = amrex::max<amrex::Real>(
-        max_temp, getLevel(lev).maxDerive("Temp", time, local_flag));
-    }
-
-    // Reductions
-    amrex::ParallelDescriptor::ReduceRealMax(
-      &max_temp, 1, amrex::ParallelDescriptor::IOProcessorNumber());
+    const amrex::Real max_temp = max_temp_all_levels(*parent, time);
 
     if (amrex::ParallelDescriptor::IOProcessor()) {
 

@@ -110,8 +110,7 @@ amrex_probinit(
     const size_t nx = PeleC::h_prob_parm_device->inres;
     const size_t ny = PeleC::h_prob_parm_device->inres;
     const size_t nz = PeleC::h_prob_parm_device->inres;
-    amrex::Vector<amrex::Real> data(
-      nx * ny * nz * 6); /* this needs to be double */
+    amrex::Vector<amrex::Real> data; /* this needs to be double */
     if (PeleC::h_prob_parm_device->binfmt) {
       read_binary(PeleC::prob_parm_host->iname, nx, ny, nz, 6, data);
     } else {
