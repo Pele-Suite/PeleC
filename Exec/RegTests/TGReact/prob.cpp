@@ -42,28 +42,31 @@ amrex_probinit(
   if (
     (PeleC::h_prob_parm_device->case_type_int == 1) ||
     (PeleC::h_prob_parm_device->case_type_int == 2)) {
-    amrex::Vector<double> data(
-      PeleC::h_prob_parm_device->nx *
-      PeleC::h_prob_parm_device->nvars); /* this needs to be double */
-    read_csv(
-      PeleC::prob_parm_host->iname, PeleC::h_prob_parm_device->nx, 1, 1, data);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      (PeleC::h_prob_parm_device->nx > 1) &&
+        (PeleC::h_prob_parm_device->nvars > 0),
+      "prob.nx must be > 1 and prob.nvars must be > 0");
+    const auto nx = static_cast<std::size_t>(PeleC::h_prob_parm_device->nx);
+    const auto nvars =
+      static_cast<std::size_t>(PeleC::h_prob_parm_device->nvars);
+    const std::size_t ninput = nx * nvars;
 
-    PeleC::prob_parm_host->h_input.resize(
-      PeleC::h_prob_parm_device->nx * PeleC::h_prob_parm_device->nvars);
-    PeleC::prob_parm_host->h_dxinput.resize(PeleC::h_prob_parm_device->nx);
-    PeleC::prob_parm_host->h_xarray.resize(PeleC::h_prob_parm_device->nx);
-    for (int i = 0; i < PeleC::prob_parm_host->h_input.size(); i++) {
+    amrex::Vector<double> data(ninput); /* this needs to be double */
+    read_csv(PeleC::prob_parm_host->iname, nx, 1, 1, data);
+
+    PeleC::prob_parm_host->h_input.resize(ninput);
+    PeleC::prob_parm_host->h_dxinput.resize(nx);
+    PeleC::prob_parm_host->h_xarray.resize(nx);
+    for (std::size_t i = 0; i < ninput; i++) {
       PeleC::prob_parm_host->h_input[i] = data[i];
     }
     const amrex::Real m2cm = 100.0;
-    for (int i = 0; i < PeleC::h_prob_parm_device->nx; i++) {
-      PeleC::prob_parm_host->h_input
-        [PeleC::h_prob_parm_device->input_x +
-         i * PeleC::h_prob_parm_device->nvars] *= m2cm;
+    const auto input_x =
+      static_cast<std::size_t>(PeleC::h_prob_parm_device->input_x);
+    for (std::size_t i = 0; i < nx; i++) {
+      PeleC::prob_parm_host->h_input[input_x + i * nvars] *= m2cm;
       PeleC::prob_parm_host->h_xarray[i] =
-        PeleC::prob_parm_host->h_input
-          [PeleC::h_prob_parm_device->input_x +
-           i * PeleC::h_prob_parm_device->nvars];
+        PeleC::prob_parm_host->h_input[input_x + i * nvars];
     }
     std::adjacent_difference(
       PeleC::prob_parm_host->h_xarray.begin(),
@@ -175,7 +178,7 @@ PeleC::problem_post_timestep()
 
   int finest_level = parent->finestLevel();
   amrex::Real time = state[State_Type].curTime();
-  amrex::Real max_temp = 0.0;
+  amrex::Real max_temp = std::numeric_limits<amrex::Real>::lowest();
   int datwidth = 14;
   int datprecision = 6;
 
@@ -185,7 +188,8 @@ PeleC::problem_post_timestep()
     }
 
     for (int lev = 0; lev <= finest_level; lev++) {
-      max_temp = maxDerive("Temp", time, local_flag);
+      max_temp = amrex::max<amrex::Real>(
+        max_temp, getLevel(lev).maxDerive("Temp", time, local_flag));
     }
 
     // Reductions
@@ -221,13 +225,14 @@ PeleC::problem_post_init()
 
   int finest_level = parent->finestLevel();
   amrex::Real time = state[State_Type].curTime();
-  amrex::Real max_temp = 0.0;
+  amrex::Real max_temp = std::numeric_limits<amrex::Real>::lowest();
   int datwidth = 14;
   int datprecision = 6;
 
   if (level == 0) {
     for (int lev = 0; lev <= finest_level; lev++) {
-      max_temp = maxDerive("Temp", time, local_flag);
+      max_temp = amrex::max<amrex::Real>(
+        max_temp, getLevel(lev).maxDerive("Temp", time, local_flag));
     }
 
     // Reductions
