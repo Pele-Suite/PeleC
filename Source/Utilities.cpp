@@ -18,6 +18,10 @@ read_binary(
   const size_t ncol,
   amrex::Vector<double>& data) // needs to be double
 {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+    data.size() >= nx * ny * nz * ncol,
+    "read_binary: data is too small for the requested resolution and columns");
+
   std::ifstream infile(iname, std::ios::in | std::ios::binary);
   if (!infile.is_open()) {
     amrex::Abort("Unable to open input file " + iname);
@@ -44,8 +48,13 @@ read_csv(
   const size_t nx,
   const size_t ny,
   const size_t nz,
+  const size_t ncol,
   amrex::Vector<double>& data) // needs to be double
 {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+    data.size() >= nx * ny * nz * ncol,
+    "read_csv: data is too small for the requested resolution and columns");
+
   std::ifstream infile(iname, std::ios::in);
   const std::string memfile = read_file(infile);
   if (!infile.is_open()) {
@@ -74,14 +83,25 @@ read_csv(
   iss.clear();
   iss.seekg(0, std::ios::beg);
   std::getline(iss, firstline); // skip header
-  int cnt = 0;
+  size_t cnt = 0;
+  size_t iline = 1; // file line number; the header is line 1
   while (std::getline(iss, line)) {
+    ++iline;
     std::istringstream linestream(line);
     std::string value;
+    size_t icol = 0;
     while (getline(linestream, value, ',')) {
-      std::istringstream sinput(value);
-      sinput >> data[cnt];
-      cnt++;
+      if (icol < ncol) {
+        std::istringstream sinput(value);
+        sinput >> data[cnt + icol];
+      }
+      icol++;
+    }
+    cnt += ncol;
+    if (icol != ncol) {
+      amrex::Abort(
+        "Line " + std::to_string(iline) + " of " + iname +
+        " does not have the expected " + std::to_string(ncol) + " columns");
     }
   }
 }

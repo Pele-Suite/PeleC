@@ -42,17 +42,23 @@ amrex_probinit(
   if (
     (PeleC::h_prob_parm_device->case_type_int == 1) ||
     (PeleC::h_prob_parm_device->case_type_int == 2)) {
+    const auto& pp_dev = *PeleC::h_prob_parm_device;
+    const int max_col = std::max(
+      {pp_dev.input_x, pp_dev.input_H2_init, pp_dev.input_O2_init,
+       pp_dev.input_N2_init, pp_dev.input_Tad, pp_dev.input_p, pp_dev.input_H2,
+       pp_dev.input_O2, pp_dev.input_N2, pp_dev.input_H2O, pp_dev.input_H,
+       pp_dev.input_O, pp_dev.input_OH, pp_dev.input_HO2, pp_dev.input_H2O2});
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      (PeleC::h_prob_parm_device->nx > 1) &&
-        (PeleC::h_prob_parm_device->nvars > 0),
-      "prob.nx must be > 1 and prob.nvars must be > 0");
+      (pp_dev.nx > 1) && (pp_dev.nvars > max_col),
+      "prob.nx must be > 1 and prob.nvars must exceed every input column "
+      "index");
     const auto nx = static_cast<std::size_t>(PeleC::h_prob_parm_device->nx);
     const auto nvars =
       static_cast<std::size_t>(PeleC::h_prob_parm_device->nvars);
     const std::size_t ninput = nx * nvars;
 
     amrex::Vector<double> data(ninput); /* this needs to be double */
-    read_csv(PeleC::prob_parm_host->iname, nx, 1, 1, data);
+    read_csv(PeleC::prob_parm_host->iname, nx, 1, 1, nvars, data);
 
     PeleC::prob_parm_host->h_input.resize(ninput);
     PeleC::prob_parm_host->h_dxinput.resize(nx);

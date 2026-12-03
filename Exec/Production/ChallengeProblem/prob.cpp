@@ -128,7 +128,7 @@ amrex_probinit(
     if (PeleC::h_prob_parm_device->binfmt) {
       read_binary(PeleC::prob_parm_host->iname, nx, ny, nz, 6, data);
     } else {
-      read_csv(PeleC::prob_parm_host->iname, nx, ny, nz, data);
+      read_csv(PeleC::prob_parm_host->iname, nx, ny, nz, 6, data);
     }
 
     // Extract position and velocities
