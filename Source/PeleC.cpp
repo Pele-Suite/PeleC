@@ -661,6 +661,7 @@ PeleC::PeleC(
     }
   }
 #endif
+  nGrowS += nscbc_border_pad();
   if (do_hydro || do_diffuse || do_spray_particles) {
     Sborder.define(grids, dmap, NVAR, nGrowS, amrex::MFInfo(), Factory());
   }

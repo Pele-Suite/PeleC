@@ -105,6 +105,19 @@ public:
   {
     return do_react && (chem_integrator != "ReactorNull");
   }
+  // Extra ghost layers Sborder carries, and the advance fills, beyond what
+  // the solver reads.  With transverse terms the characteristic fill
+  // differences each ghost against its tangential neighbours, and in a
+  // FAB's outermost ghost row (also the outer row of AMReX's periodic
+  // corner strip) one neighbour lies outside the FAB: that row is one-sided
+  // where the neighbouring box, or the periodic image, fills the same cells
+  // centred.  One padded layer keeps that row out of every flux (CTU
+  // flattening reads numGrow() deep), so all boxes and both sides of a seam
+  // compute the same face fluxes.
+  static int nscbc_border_pad()
+  {
+    return (bc_nscbc && (bc_nscbc_beta < 1.0)) ? 1 : 0;
+  }
   static pc_nscbc::Params nscbc_params(int idir);
   // Report and reset the NSCBC fallback counters.  A silent fallback is a bug
   // that will not be found; this is how it surfaces.  `step` is the coarse

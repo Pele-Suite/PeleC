@@ -134,7 +134,9 @@ PeleC::restart(amrex::Amr& papa, std::istream& is, bool bReadSpecial)
   }
 
   if (do_hydro || do_diffuse) {
-    Sborder.define(grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
+    Sborder.define(
+      grids, dmap, NVAR, numGrow() + nscbc_border_pad(), amrex::MFInfo(),
+      Factory());
   }
 
   if (!do_mol) {
@@ -150,7 +152,9 @@ PeleC::restart(amrex::Amr& papa, std::istream& is, bool bReadSpecial)
         grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
     }
   } else {
-    Sborder.define(grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
+    Sborder.define(
+      grids, dmap, NVAR, numGrow() + nscbc_border_pad(), amrex::MFInfo(),
+      Factory());
   }
 
   // get the elapsed CPU time to now
