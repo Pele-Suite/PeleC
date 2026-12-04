@@ -81,9 +81,14 @@ main(int argc, char* argv[])
     const int ioproc = amrex::ParallelDescriptor::IOProcessorNumber();
     const amrex::BoxArray ba_one(dom);
     const amrex::DistributionMapping dm_one(amrex::Vector<int>{ioproc});
-    amrex::MultiFab one(ba_one, dm_one, 1, 0);
+    // Host-accessible (pinned) memory: it is read on the host below, and in
+    // a GPU AMReX build the default arena is device memory.
+    amrex::MultiFab one(
+      ba_one, dm_one, 1, 0,
+      amrex::MFInfo().SetArena(amrex::The_Pinned_Arena()));
     one.setVal(std::numeric_limits<double>::quiet_NaN());
     one.ParallelCopy(mf, 0, 0, 1);
+    amrex::Gpu::streamSynchronize();
 
     if (amrex::ParallelDescriptor::IOProcessor()) {
       const int nx = dom.length(0);

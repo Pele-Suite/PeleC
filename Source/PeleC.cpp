@@ -367,6 +367,13 @@ PeleC::read_params()
     }
   }
 
+  // The boundary registers compose the characteristic fill's Target; with
+  // the treatment off there is nothing for them to act on.
+  if (!bc_nscbc && (bc_nscbc_nri || bc_nscbc_ndnr)) {
+    amrex::Abort(
+      "pelec.bc_nscbc_nri / pelec.bc_nscbc_ndnr require pelec.bc_nscbc = 1: "
+      "the boundary registers act through the characteristic fill.");
+  }
   if (bc_nscbc) {
     nscbc_init_diagnostics();
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
@@ -391,6 +398,15 @@ PeleC::read_params()
           "pelec.bc_nscbc_beta_s < 1 is not available with the GammaLaw EOS, "
           "which has no reaction rate.");
       }
+    }
+    // NDNR acts through the outflow relaxation K (p - p_tgt); the far-field
+    // pin has no relaxation, and pinning to p_tgt + dp_ac instead would put
+    // the outgoing wave back into the incoming one.
+    if (bc_nscbc_ndnr && bc_nscbc_pin_farfield) {
+      amrex::Abort(
+        "pelec.bc_nscbc_ndnr = 1 is not available with "
+        "pelec.bc_nscbc_pin_farfield = 1: NDNR modifies the outflow "
+        "relaxation, which the far-field pin replaces.");
     }
     // The treatment only ever acts on ext_dir faces, i.e. Hard/UserBC.
     bool any_ext_dir = false;
@@ -463,6 +479,10 @@ PeleC::read_params()
                        << ",  extrap_material = " << bc_nscbc_extrap_material
                        << ",  backflow_material = "
                        << bc_nscbc_backflow_material << "\n";
+      }
+      if (bc_nscbc_nri || bc_nscbc_ndnr) {
+        amrex::Print() << "    boundary registers (level 0): NRI = "
+                       << bc_nscbc_nri << ",  NDNR = " << bc_nscbc_ndnr << "\n";
       }
       if (bc_nscbc_pin_farfield) {
         amrex::Print()
@@ -1286,6 +1306,14 @@ PeleC::post_timestep(int iteration)
   clipSootMoments(S_new, ng_pts);
 #endif
 
+  // Boundary-register update: once per coarse step, from the level-0 state
+  // once it is final (after the finer levels' reflux and average-down
+  // above), outside every fill path -- the registers the fills read during
+  // the NEXT step (Docs/NSCBC-boundary-registers-design.md).
+  if (level == 0) {
+    nscbc_update_registers(parent->dtLevel(0));
+  }
+
   problem_post_timestep();
 
   if (level == 0) {
@@ -1334,13 +1362,6 @@ PeleC::post_restart()
     amrex::Gpu::hostToDevice, PeleC::h_prob_parm_device,
     PeleC::h_prob_parm_device + 1, PeleC::d_prob_parm_device);
 
-  // A restart runs neither post_init nor post_regrid, so the warning about
-  // refined grids on a characteristic face, and the periodic-seam check (a
-  // restart may switch bc_nscbc on or change beta or the grids), have to be
-  // issued from here.  The seam check fills ghost cells through
-  // bcnormal_nscbc, so it waits for problem_post_restart below.
-  nscbc_check_fine_faces();
-
 #ifdef PELE_USE_SPRAY
   postRestartParticles(parent->theRestartFile());
 #endif
@@ -1362,6 +1383,14 @@ PeleC::post_restart()
   if (use_explicit_filter) {
     init_filters();
   }
+
+  // A restart runs neither post_init nor post_regrid, so the warning about
+  // refined grids on a characteristic face (and the nesting check it runs
+  // first), and the periodic-seam check (a restart may switch bc_nscbc on
+  // or change beta or the grids), have to be issued from here.  Both need
+  // nGrowF, so they follow init_filters above; the seam check fills ghost
+  // cells through bcnormal_nscbc, so it waits for problem_post_restart.
+  nscbc_check_fine_faces();
 
   // initialize diagnostics
   init_diagnostics();
@@ -1423,8 +1452,10 @@ PeleC::post_init(amrex::Real /*stop_time*/)
   BL_PROFILE("PeleC::post_init()");
 
   if (level == 0) {
+    // From level 0 also: the nesting check covers every level up to
+    // amr.max_level, including levels not yet built.
     const int finest = parent->finestLevel();
-    for (int lev = 1; lev <= finest; ++lev) {
+    for (int lev = 0; lev <= finest; ++lev) {
       getLevel(lev).nscbc_check_fine_faces();
     }
   }
