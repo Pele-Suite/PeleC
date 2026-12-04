@@ -145,10 +145,12 @@ wobble measures worse than no transverse terms at all.
 With :math:`\beta < 1` and a periodic direction along the face, the tangential difference does not cross the
 periodic seam: it is one-sided in the row on either side. AMReX's periodic corner fix-up recomputes the corner ghost
 cells beyond both the face and the seam on a strip that ends at the seam, and with this stencil they equal their
-periodic images, so the seam-face fluxes that read both stay conservative. (Only the strip's far row, which no
-domain-face flux reads, is not periodic.) The cost is that the transverse difference is first order in the two
+periodic images, so the seam-face fluxes that read both stay conservative. A box's outermost ghost row (and the
+strip's far row) loses a tangential neighbour, so with :math:`\beta < 1` the advance carries and fills one ghost
+layer more than the solver reads, which keeps that row out of every flux at seams and interior box boundaries
+alike. The cost is that the transverse difference is first order in the two
 seam rows, so the fill there is not exactly invariant under moving the seam. The periodic-seam check printed at
-startup (only when :math:`\beta < 1`) reports the corner mismatch, expected 0, and aborts only on a non-finite ghost.
+startup (only when :math:`\beta < 1`) reports the corner mismatch, expected 0, skips EB-covered boundary cells, and counts non-finite ghosts rather than aborting.
 
 The reaction source term
 """"""""""""""""""""""""

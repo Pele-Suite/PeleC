@@ -122,8 +122,11 @@ bc_nscbc_relax_t            Real          0.2
 # cross the seam (it is one-sided in the row on either side), so the corner
 # ghost cells beyond the domain in both directions, which AmrLevel recomputes
 # on a strip that ends at the seam, equal their periodic images and the seam
-# fluxes stay conservative.  The startup periodic-seam check (run only for
-# beta < 1) reports the corner mismatch, expected 0.
+# fluxes stay conservative.  A box's outermost ghost row loses a tangential
+# neighbour, so with beta < 1 the advance carries and fills one ghost layer
+# more than the solver reads (at seams and interior box boundaries alike).
+# The startup periodic-seam check (run only for beta < 1) reports the corner
+# mismatch, expected 0.
 bc_nscbc_beta               Real          1.0
 
 # Weight on the REACTION source term in the modelled incoming acoustic, same
