@@ -110,6 +110,16 @@ already available to any hook today.
 checkpoint (PeleC's derived-MF machinery); a restart-bit-identity gate
 joins the determinism suite.
 
+*As built (2026-12-04 review):* the store is a replicated flat array kept
+in `double` whatever `amrex::Real` is (a float EMA of an absolute pressure
+stalls ~100 ulp short of its input and freezes a bias into `dp_ac`); the
+checkpoint file `NSCBCRegisters` records the element size and count, and a
+file of another layout re-seeds rather than being reinterpreted. The update
+runs from `post_timestep` on level 0, after the finer levels' reflux and
+average-down, so under AMR every level's fills during a coarse step read
+the same registers. NRI adds nothing at a supersonic inflow point, and
+EB-covered band cells are skipped (never read by the fill).
+
 **Gates.** Driver: the t3 mode rows become gated (I_in ∈ [0.85, 1.15]
 across the matrix for register+FF; the classical rows stay as the
 baseline). PeleC: the `NSCBC-Acoustic` duct mode re-runs with `dudt` and

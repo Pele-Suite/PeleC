@@ -259,14 +259,21 @@ amrex_probinit(
     amrex::Print() << "     STRADDLES the outflow: " << 100.0 * frac
                    << "% of the boundary is burnt, " << 100.0 * (1.0 - frac)
                    << "% fresh, with the reaction zone crossing at 2 points\n";
+  } else if ((xmax <= xout) && (pp_d->u_in > pp_d->s_L)) {
+    // Upstream and drifting toward the outflow (nscbc-flameexit.inp starts
+    // here on purpose): the front arrives later, which is not a problem.
+    amrex::Print() << "     upstream of the outflow: the leading edge "
+                      "reaches x = "
+                   << xout << " after ~"
+                   << (xout - xmax) / (pp_d->u_in - pp_d->s_L) << " s\n";
   } else if (amrex::ParallelDescriptor::IOProcessor()) {
     // amrex::Warning prints on ALL ranks (Print::AllProcs to the error
     // stream), so gate it here -- probinit runs everywhere.
     amrex::Warning(
       "NSCBC-FlameOutflow: the sheet does not straddle the outflow at x = " +
       std::to_string(xout) +
-      "; the reaction zone is not in the boundary cells and beta_s has "
-      "nothing to correct");
+      " and will not reach it; the reaction zone is not in the boundary "
+      "cells and beta_s has nothing to correct");
   }
   amrex::Print() << "     drift speed U - S_L = " << pp_d->u_in - pp_d->s_L
                  << " cm/s (unanchored: the sheet leaves on its own)\n\n";

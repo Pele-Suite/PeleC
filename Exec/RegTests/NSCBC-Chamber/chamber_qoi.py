@@ -59,7 +59,7 @@ def dump(plt, var, scratch):
         nx, ny, xlo, ylo, dx, dy, t = fh.readline().split()
         nx, ny = int(nx), int(ny)
         a = np.loadtxt(fh).reshape(ny, nx)
-    return a, float(dx), float(dy), float(t), float(xlo)
+    return a, float(dx), float(dy), float(t), float(xlo), float(ylo)
 
 
 COLS = "t,dp_closed,dp_mean,burnt_frac,Vdot_vent,sigma_exp,Qburnt_vent"
@@ -105,7 +105,7 @@ def extract(rundir, xvent, scratch, xlo_ch=None, ymask=None):
     y_fresh = 0.0
     for n, p in enumerate(plts):
         f = os.path.join(rundir, p)
-        pr, dx, dy, t, xlo = dump(f, "pressure", scratch)
+        pr, dx, dy, t, xlo, ylo = dump(f, "pressure", scratch)
         rho, *_ = dump(f, "density", scratch)
         rH2, *_ = dump(f, "rho_H2", scratch)
         u, *_ = dump(f, "x_velocity", scratch)
@@ -115,8 +115,8 @@ def extract(rundir, xvent, scratch, xlo_ch=None, ymask=None):
         ny = pr.shape[0]
         j0, j1 = 0, ny
         if ymask is not None:
-            j0 = int(round(ymask[0] / dy))
-            j1 = int(round(ymask[1] / dy))
+            j0 = int(round((ymask[0] - ylo) / dy))
+            j1 = int(round((ymask[1] - ylo) / dy))
         try:
             vf, *_ = dump(f, "vfrac", scratch)
             live = vf > 0.0                          # excludes covered EB cells
