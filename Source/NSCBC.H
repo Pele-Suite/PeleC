@@ -68,6 +68,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <type_traits>
 
 #include "IndexDefines.H"
 #include "Constants.H"
@@ -80,6 +81,14 @@ namespace pc_nscbc {
 //  A single face may carry a mixture (a jet inlet surrounded by outflow).
 // ---------------------------------------------------------------------------
 enum struct Type : int { off = 0, outflow = 1, inflow = 2 };
+
+// Whether the EOS can evaluate a reaction rate (RTY2WDOT), which the
+// reaction-source term (Params::beta_s < 1) needs.  GammaLaw cannot: its
+// RTY2WDOT calls amrex::Error, which inside the fill kernel would abort
+// mid-run.  Host-side checks only.
+inline constexpr bool eos_has_reaction_rate = !std::is_same_v<
+  pele::physics::PhysicsType::eos_type,
+  pele::physics::eos::GammaLaw>;
 
 // ---------------------------------------------------------------------------
 //  Numerical parameters.  POD, captured host-side into the boundary functor;
@@ -117,6 +126,70 @@ struct Params
   // dangerous than an absent one: start at 0.5, raise toward 1 for grazing
   // incidence.
   amrex::Real beta = 1.0;
+
+  // Weight on the REACTION source term in the modelled incoming acoustic,
+  // with the same convention as beta:
+  //     L_in = K (phi - phi_target) - (1 - beta) T + (1 - beta_s) S_reaction
+  //   1 discards it (the default; correct when no heat release reaches the
+  //   boundary cells), 0 includes it fully.
+  //
+  // A flame in the boundary cells raises p at S_p = dp/dt|_react, which the
+  // relaxation has no model for; without this term the mean sits off target
+  // by S_p/K.  Including it is the Sutherland-Kennedy (JCP 2003)
+  // cancellation; the sign is PLUS because the exact steady flame has
+  // dR_-/dn = +S_p/(rho c^2).  Measured guidance: for a flame sitting on an
+  // outflow, beta_s = 0 halves the sigma = 1 error and, with
+  // extrap_temperature, holds the hard-outflow level at every sigma (at
+  // sigma = 16 it overshoots; do not stack both).  For a flame crossing an
+  // outflow, with extrap_temperature it cuts the transit disturbance 7-10x
+  // and lets sigma < 16 survive.  Not obtainable from srcq(QPRES); see
+  // reaction_dpdt().  Must lie in [0, 1]; values below 1 need do_react and
+  // an EOS with a reaction rate (not GammaLaw), checked in read_params.
+  amrex::Real beta_s = 1.0;
+
+  // Close the lambda_0 family on TEMPERATURE instead of the entropy
+  // invariant.  The diffusion operator forms boundary-face fluxes from these
+  // ghost cells, so the ghost dT/dn IS the heat flux leaving; the entropy
+  // closure sets T as a by-product of the acoustic algebra and overstates a
+  // flame-like face gradient by 40% (measured on a 1-D flame-like ramp).
+  // With this set, T rides the same minmod slope as everything else and rho
+  // follows from the EOS -- a deliberate Neumann condition on T instead of an
+  // accidental Dirichlet one.  Default false (changes every outflow result).
+  // Turn it on whenever thermal or compositional structure nears the
+  // boundary: it is the flag that lets a flame survive the outflow.
+  bool extrap_temperature = false;
+
+  // Continue the MATERIAL part of R_- into the ghost at an outflow, so a
+  // dilatational gradient crossing the face is not converted into ghost
+  // pressure (a bias of 1/2 rho c l du per layer).  The slope cannot be read
+  // from R_- itself (its gradient contains the boundary's own incoming
+  // waves; extrapolating them back is positive feedback, measured at 16x on
+  // the relaxation rate), so it is bounded through the acoustically-blind
+  // entropy family:
+  //     du_mat = -u_out dS / (rho (1 - M^2)),
+  //     applied slope = minmod(measured dR_-, du_mat (1 + M)).
+  // For pure acoustics the bound vanishes and the continuation shuts off.
+  // Quasi-steady bound: conservative for a moving front.  Requires
+  // sigma > 0 (validate() rejects sigma = 0 unless pin_farfield, which
+  // ignores this flag).  Default false.  For structure that SITS near the
+  // outflow; leave it off when a front crosses -- a transit over-vents.
+  bool extrap_material = false;
+
+  // Treat FIRM reversal at an outflow as a local inflow of reservoir gas:
+  // under sustained backflow the lambda_0 ghost content ramps from the
+  // frozen interior values (the transient-breathing closure) to the ambient
+  // state the face's Target carries (tgt.T, tgt.Y, tangential tgt.u), over
+  // an outward-Mach band [1e-3, 1e-2] -- continuous with w_mat's band below
+  // it, fully reservoir by Mach 0.01.  Without this, a face in sustained
+  // recirculation feeds the domain its own exhaust: a hot domain drawing
+  // from a cold reservoir never cools.  With this on, the outflow Target
+  // must also supply T and Y (a missing one is counted, target_incomplete,
+  // and the frozen value stands in) and, if the problem carries passive
+  // scalars, its passives (else counted, passive_unset).  An unset tgt.u
+  // is a reservoir at rest: the tangential velocity ramps toward zero.
+  // Breathing reversals (chamber ring-down, radial rarefaction: |M| << 1e-3
+  // at the face) never leave the frozen closure.  Default false.
+  bool backflow_material = false;
 
   // Boundary-normal reference length, probhi[idir] - problo[idir].  Filled per
   // face by the caller.  Only the ratio sigma/L_ref is physical, so this is
@@ -160,6 +233,20 @@ struct Params
       why = "bc_nscbc_relax_t must be finite and >= 0";
       return false;
     }
+    // Written so that NaN fails as well; isfinite too, since fast-math
+    // builds may fold the comparisons.
+    if (
+      !amrex::Math::isfinite(beta_s) || !(beta_s >= 0.0) || !(beta_s <= 1.0)) {
+      why = "bc_nscbc_beta_s must lie in [0, 1] (1 discards the reaction "
+            "source, 0 includes it fully)";
+      return false;
+    }
+    if (extrap_material && !pin_farfield && !(sigma > 0.0)) {
+      why = "bc_nscbc_extrap_material requires bc_nscbc_sigma > 0: the "
+            "material continuation is a quasi-steady model and needs the "
+            "relaxation to bound it";
+      return false;
+    }
     if (!(beta <= 1.0) || !amrex::Math::isfinite(beta)) {
       why = "bc_nscbc_beta must be finite and <= 1 (1 discards the transverse "
             "terms, 0 includes them fully, negative selects the outward-normal "
@@ -180,10 +267,11 @@ struct Params
 
 // ---------------------------------------------------------------------------
 //  Target state returned per boundary point by the problem hook.  Only the
-//  entries relevant to `type` are read: outflow -> p; inflow -> u[], T, Y[]
-//  (and p where the inflow is supersonic; dudt and the passives are
-//  optional).  A missing p, T or Y is counted (Diag::target_incomplete) and
-//  the interior value stands in for it.
+//  entries relevant to `type` are read: outflow -> p (plus T, Y[], the
+//  tangential u[] and the passives under Params::backflow_material);
+//  inflow -> u[], T, Y[] (and p where the inflow is supersonic; dudt and the
+//  passives are optional).  A missing p, T or Y is counted
+//  (Diag::target_incomplete) and the interior value stands in for it.
 //  Deliberately no relaxation for composition: at an inflow every species
 //  characteristic is incoming (hard imposition is well posed), at an outflow
 //  all are outgoing (imposing would over-specify).
@@ -191,10 +279,16 @@ struct Params
 struct Target
 {
   Type type = Type::off;
-  amrex::Real p = 0.0;                // outflow: target pressure [dyn/cm^2]
-  amrex::Real u[3] = {0.0, 0.0, 0.0}; // inflow: target velocity [cm/s]
-  amrex::Real T = 0.0;                // inflow: target temperature [K]
-  amrex::Real Y[NUM_SPECIES] = {0.0}; // inflow: target mass fractions
+  // The outflow fields other than p are read only under
+  // bc_nscbc_backflow_material, as the reservoir state of reversed flow.
+  amrex::Real p = 0.0; // outflow: target pressure [dyn/cm^2]
+  // inflow: target velocity [cm/s]; outflow + backflow_material: reservoir
+  // tangential velocity (left unset = reservoir at rest)
+  amrex::Real u[3] = {0.0, 0.0, 0.0};
+  // inflow, and outflow + backflow_material: temperature [K]
+  amrex::Real T = 0.0;
+  // inflow, and outflow + backflow_material: mass fractions
+  amrex::Real Y[NUM_SPECIES] = {0.0};
 
   // Inflow acoustic-injection feed-forward: the time derivative of the
   // NORMAL velocity target, supplied analytically by the problem hook when
@@ -214,7 +308,8 @@ struct Target
   // are incoming at an inflow, so like Y they must be specified: set
   // `passives = true` and fill adv (per unit mass, UFA/rho), aux and lin (as
   // stored in UFX and ULIN).  Left unset, the ghost keeps the interior values
-  // and the fill counts passive_unset.  Ignored at an outflow.
+  // and the fill counts passive_unset.  At an outflow, read only under
+  // sustained backflow with Params::backflow_material.
   bool passives = false;
 #if NUM_ADV > 0
   amrex::Real adv[NUM_ADV] = {0.0};
@@ -276,6 +371,9 @@ enum : int {
   transverse_drop,   // a transverse derivative was unavailable or unusable
                      // (non-fluid neighbour primitives, or a non-finite
                      // result): that term was left out of the incoming wave
+  source_drop,       // the reaction source (Params::beta_s < 1) could not be
+                     // evaluated (non-finite rate or EOS result): that term
+                     // was left out of the incoming wave
   stencil_short,     // the FAB held fewer interior cells along the normal
                      // than the extrapolation order wants (the coarse patch
                      // under a fine grid on the face): the order dropped to
@@ -286,15 +384,22 @@ enum : int {
                      // pressure is not anchored at all.  Inflow without T
                      // (T <= 0) or without a composition (Y summing to
                      // zero): the interior value was substituted, so nothing
-                     // holds the inlet temperature/composition.  Supersonic
+                     // holds the inlet temperature/composition (likewise an
+                     // outflow Target's T or Y under sustained backflow with
+                     // backflow_material).  Supersonic
                      // inflow without p: every characteristic is incoming, so
                      // the FULL state is required; the interior pressure was
                      // substituted, which makes the ghost depend on a domain
                      // it should be causally upstream of.  Set the missing
                      // field in bcnormal_nscbc.
-  passive_unset,     // an inflow Target left its passive scalars unset
-                     // (Target::passives): the interior values were kept, so
-                     // nothing about them enters through the inflow.
+  passive_unset,     // a Target left its passive scalars unset
+                     // (Target::passives) where gas enters -- an inflow, or an
+                     // outflow under backflow_material: the interior values
+                     // were kept, so nothing about them enters.
+  structure,         // advisory, not a fallback: material (entropy-family)
+                     // structure above 5% of rho per cell sat in an outflow
+                     // boundary cell; the report then advises the flame
+                     // closures
   count
 };
 }
@@ -434,6 +539,92 @@ cell_primitives(const amrex::Real s[NVAR]) noexcept
     q.ok = false;
   }
   return q;
+}
+
+// ---------------------------------------------------------------------------
+//  reaction_dpdt -- dp/dt from chemistry alone at fixed (rho, e).  Chemistry
+//  conserves both, so the effect is purely compositional:
+//      dp/dt = sum_k (dp/dY_k)|_{rho,e} wdot_k / rho
+//            = Ru T sum_k wdot_k/W_k - p/(rho T c_v) sum_k e_k wdot_k
+//  (ideal-gas closed form).  SRK/manifold lack the composition
+//  derivative, so there a single directional finite difference along the
+//  reaction path is used (sum wdot = 0 keeps sum Y = 1 along it).
+// ---------------------------------------------------------------------------
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
+reaction_dpdt(CellPrim const& q, bool& ok) noexcept
+{
+  auto eos = pele::physics::PhysicsType::eos();
+  ok = true;
+
+  amrex::Real wdot[NUM_SPECIES] = {0.0}; // GCC -Wmaybe-uninitialized at -O:
+                                         // it cannot see RTY2WDOT fill it
+  eos.RTY2WDOT(q.rho, q.T, q.Y, wdot);
+  amrex::Real wmax = 0.0;
+  for (const amrex::Real wn : wdot) {
+    if (!amrex::Math::isfinite(wn)) {
+      ok = false;
+      return 0.0;
+    }
+    wmax = amrex::max<amrex::Real>(wmax, std::abs(wn));
+  }
+  if (wmax <= 0.0) {
+    return 0.0; // frozen chemistry here; nothing to correct
+  }
+
+#if defined(USE_SRK_EOS) || defined(USE_MANIFOLD_EOS)
+  // Directional finite difference along the reaction path.
+  const amrex::Real dY_scale = wmax / q.rho; // [1/s]
+  const amrex::Real tau = 1.0e-6 / dY_scale; // gives max |dY| ~ 1e-6
+  amrex::Real Yp[NUM_SPECIES], sum = 0.0;
+  for (int n = 0; n < NUM_SPECIES; n++) {
+    Yp[n] = amrex::max<amrex::Real>(q.Y[n] + tau * wdot[n] / q.rho, 0.0);
+    sum += Yp[n];
+  }
+  if (!(sum > 0.0)) {
+    ok = false;
+    return 0.0;
+  }
+  for (amrex::Real& yp : Yp) {
+    yp /= sum;
+  }
+  // Difference two evaluations made the same way: q.p comes from the
+  // maintained UTEMP, which need not agree with REY2T to the ~1e-6 relative
+  // that a perturbation of this size has to resolve.
+  amrex::Real T0 = q.T, p0 = 0.0;
+  eos.REY2T(q.rho, q.e, q.Y, T0);
+  eos.RTY2P(q.rho, T0, q.Y, p0);
+  amrex::Real Tp = T0, pp = 0.0;
+  eos.REY2T(q.rho, q.e, Yp, Tp);
+  eos.RTY2P(q.rho, Tp, Yp, pp);
+  if (
+    !amrex::Math::isfinite(pp) || !amrex::Math::isfinite(p0) ||
+    !amrex::Math::isfinite(Tp) || !(Tp > 0.0)) {
+    ok = false;
+    return 0.0;
+  }
+  return (pp - p0) / tau;
+#else
+  amrex::Real imw[NUM_SPECIES], ei[NUM_SPECIES], cv = 0.0;
+  eos.inv_molecular_weight(imw);
+  eos.RTY2Ei(q.rho, q.T, q.Y, ei);
+  eos.RTY2Cv(q.rho, q.T, q.Y, cv);
+  if (!amrex::Math::isfinite(cv) || !(cv > 0.0)) {
+    ok = false;
+    return 0.0;
+  }
+  amrex::Real mole_term = 0.0, heat_term = 0.0;
+  for (int n = 0; n < NUM_SPECIES; n++) {
+    mole_term += wdot[n] * imw[n];
+    heat_term += ei[n] * wdot[n];
+  }
+  const amrex::Real dpdt = pele::physics::Constants::RU * q.T * mole_term -
+                           q.p * heat_term / (q.rho * q.T * cv);
+  if (!amrex::Math::isfinite(dpdt)) {
+    ok = false;
+    return 0.0;
+  }
+  return dpdt;
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -832,11 +1023,50 @@ apply(
     }
   }
 
+  // Entropy-family slope at the face: measured for two purposes below.  dS
+  // carries no acoustic content and is an OUTGOING family at an outflow, so
+  // nothing the incoming model consumes here can feed on the waves it
+  // launches.  Measured on the same stencil, in the same frozen-impedance
+  // variables, and with the same limiter as R_+.
+  amrex::Real dRm = 0.0;
+  if (outflow_face && linear && qNm1.ok && qNm2.ok) {
+    const amrex::Real inv_c2 = 1.0 / (c_N * c_N);
+    const amrex::Real S_N = qN.rho - qN.p * inv_c2;
+    const amrex::Real S_Nm1 = qNm1.rho - qNm1.p * inv_c2;
+    const amrex::Real S_Nm2 = qNm2.rho - qNm2.p * inv_c2;
+    const amrex::Real dS = minmod(S_N - S_Nm1, S_Nm1 - S_Nm2);
+
+    // The transit guard: count material structure in the outflow boundary
+    // cell so nscbc_report_diagnostics() can advise the flame closures
+    // (extrap_temperature, beta_s).  5% of rho per cell is well above
+    // acoustic or roundoff content and well below any front.
+    if ((layer == 1) && (std::abs(dS) > 0.05 * qN.rho)) {
+      bump(Diag::structure);
+    }
+
+    // Material-slope continuation of R_- (see Params::extrap_material): the
+    // measured slope of R_- is used only within the bound the entropy family
+    // supplies through steady continuity and the momentum-flux pressure
+    // gradient.
+    if (prm.extrap_material) {
+      const amrex::Real Rm_Nm1 = n_sgn * qNm1.u[idir] - qNm1.p / rho_c;
+      const amrex::Real Rm_Nm2 = n_sgn * qNm2.u[idir] - qNm2.p / rho_c;
+      const amrex::Real dRm_meas = minmod(Rm_N - Rm_Nm1, Rm_Nm1 - Rm_Nm2);
+      const amrex::Real du_mat = -u_out_N * dS / (qN.rho * one_m_M2);
+      dRm = w_mat * minmod(dRm_meas, du_mat * (1.0 + mach));
+      if (!amrex::Math::isfinite(dRm)) {
+        dRm = 0.0;
+        bump(Diag::floored);
+      }
+    }
+  }
+
   amrex::Real Rm_g;
   if (outflow_face && prm.pin_farfield) {
     // Hard far-field pin: R_- takes its far-field value (u_out = 0,
     // p = p_target).  Value constraint, not a rate, and there is nowhere in it
-    // to put a transverse term -- so pin_farfield ignores beta.
+    // to put a transverse term or a reaction source -- so pin_farfield
+    // ignores beta and beta_s (and sigma and extrap_material).
     Rm_g = -p_tgt / rho_c;
   } else {
     amrex::Real L_in;
@@ -857,6 +1087,15 @@ apply(
       L_in += 2.0 * rho_c * (n_sgn * tgt.dudt);
     }
     L_in -= (1.0 - beta) * T_in;
+    if (prm.beta_s < 1.0) {
+      bool src_ok = true;
+      const amrex::Real S_p = reaction_dpdt(qN, src_ok);
+      if (src_ok) {
+        L_in += (1.0 - prm.beta_s) * S_p;
+      } else {
+        bump(Diag::source_drop);
+      }
+    }
     // There is deliberately NO diffusive source term on L_in.  The
     // ghost-cell form does not have the flux-form's viscous-condition gap:
     // the diffusion operator reads these ghost cells, so the ghost closure
@@ -864,8 +1103,9 @@ apply(
     // counts it twice (measured on the viscous tests of the 1-D driver, a
     // later PR: it moves that error 104 -> -911).  Re-verify there before
     // revisiting.
-    Rm_g = Rm_N + static_cast<amrex::Real>(layer) * dx_normal * L_in /
-                    (lambda_in * rho_c);
+    Rm_g =
+      Rm_N + static_cast<amrex::Real>(layer) * dRm +
+      static_cast<amrex::Real>(layer) * dx_normal * L_in / (lambda_in * rho_c);
   }
 
   // ---- 6. Invert the acoustic pair --------------------------------------
@@ -893,7 +1133,11 @@ apply(
   // NUM_SPECIES characteristics are incoming, so it is well posed), and
   // temperature and tangential velocity through a relaxation.
   amrex::Real rho_g = 0.0, T_g = 0.0, e_g = 0.0;
+  bool eos_ok = true; // outflow entropy closure: RYP2T gave a usable T
   amrex::Real Y_g[NUM_SPECIES];
+  // The reservoir's share of the lambda_0 content under sustained backflow
+  // at an outflow (Params::backflow_material); zero everywhere else.
+  amrex::Real w_rev = 0.0;
 
   if (outflow_face) {
     // Entropy invariant extrapolated like R_+; zero slope reduces to the
@@ -922,6 +1166,12 @@ apply(
     const amrex::Real S_g = S_N + fl * dS;
     rho_g = S_g + p_g * inv_c2;
 
+    // Temperature closure: T on the same limited slope; rho from the EOS.
+    amrex::Real dT = 0.0;
+    if (prm.extrap_temperature && linear && qNm1.ok && qNm2.ok) {
+      dT = w_mat * minmod(qN.T - qNm1.T, qNm1.T - qNm2.T);
+    }
+
     amrex::Real Ysum = 0.0;
     for (int n = 0; n < NUM_SPECIES; n++) {
       Y_g[n] = amrex::max<amrex::Real>(qN.Y[n] + fl * dY[n], 0.0);
@@ -945,15 +1195,77 @@ apply(
       }
     }
 
-    const amrex::Real rho_floor =
-      amrex::max<amrex::Real>(1.0e-6 * qN.rho, constants::very_small_num());
-    if (!amrex::Math::isfinite(rho_g) || (rho_g < rho_floor)) {
-      rho_g = rho_floor;
-      bump(Diag::floored);
+    if (prm.extrap_temperature) {
+      T_g = qN.T + fl * dT;
+      // A temperature floor rather than a density one: rho is the derived
+      // quantity in this closure.
+      const amrex::Real T_floor =
+        amrex::max<amrex::Real>(1.0e-3 * qN.T, constants::very_small_num());
+      if (!amrex::Math::isfinite(T_g) || (T_g < T_floor)) {
+        T_g = T_floor;
+        bump(Diag::floored);
+      }
+      eos.PYT2RE(p_g, Y_g, T_g, rho_g, e_g);
+    } else {
+      const amrex::Real rho_floor =
+        amrex::max<amrex::Real>(1.0e-6 * qN.rho, constants::very_small_num());
+      if (!amrex::Math::isfinite(rho_g) || (rho_g < rho_floor)) {
+        rho_g = rho_floor;
+        bump(Diag::floored);
+      }
+      eos.RYP2T(rho_g, Y_g, p_g, T_g);
+      eos.RTY2E(rho_g, T_g, Y_g, e_g);
+      // A failed solve must reach the final EOS guard (eos_failure, copy of
+      // the boundary cell) untouched: the backflow blend below would turn it
+      // into a plausible temperature.
+      eos_ok = amrex::Math::isfinite(T_g) && (T_g > 0.0);
     }
-    eos.RYP2T(rho_g, Y_g, p_g, T_g);
-    eos.RTY2E(rho_g, T_g, Y_g, e_g);
 
+    // Sustained-backflow material (see Params::backflow_material): under
+    // firm reversal the lambda_0 content ramps from the frozen interior
+    // values just computed to the reservoir state the Target carries.  The
+    // ramp starts where w_mat's band ends (outward Mach -1e-3) and is
+    // complete by Mach -1e-2, so breathing reversals never feel it, and the
+    // acoustic side is untouched -- p_g stays the relaxation's.  The
+    // entering gas is treated as the inflow path treats it: a missing T or
+    // Y is counted (target_incomplete) and the frozen value stands in for
+    // it; the passives follow after packing (step 8).
+    if (prm.backflow_material && (u_out_N < 0.0) && eos_ok) {
+      const amrex::Real m_lo = 1.0e-3, m_hi = 1.0e-2;
+      w_rev = amrex::min<amrex::Real>(
+        amrex::max<amrex::Real>((-mach - m_lo) / (m_hi - m_lo), 0.0), 1.0);
+      if (w_rev > 0.0) {
+        if (!T_tgt_ok) {
+          bump(Diag::target_incomplete);
+        }
+        amrex::Real Y_t[NUM_SPECIES];
+        if (!normalize_Y(tgt.Y, Y_t)) {
+          for (int n = 0; n < NUM_SPECIES; n++) {
+            Y_t[n] = Y_g[n];
+          }
+          bump(Diag::target_incomplete);
+        }
+        // Both ends of the blend are normalised, so the result is too.
+        for (int n = 0; n < NUM_SPECIES; n++) {
+          Y_g[n] = (1.0 - w_rev) * Y_g[n] + w_rev * Y_t[n];
+        }
+        if (T_tgt_ok) {
+          T_g = (1.0 - w_rev) * T_g + w_rev * tgt.T;
+        }
+        for (int d = 0; d < 3; d++) {
+          if (d != idir) {
+            u_g[d] = (1.0 - w_rev) * u_g[d] + w_rev * tgt.u[d];
+          }
+        }
+        const amrex::Real T_floor =
+          amrex::max<amrex::Real>(1.0e-3 * qN.T, constants::very_small_num());
+        if (!amrex::Math::isfinite(T_g) || (T_g < T_floor)) {
+          T_g = T_floor;
+          bump(Diag::floored);
+        }
+        eos.PYT2RE(p_g, Y_g, T_g, rho_g, e_g);
+      }
+    }
   } else {
     // Inflow.  One dimensionless nudge factor shared by temperature and the
     // tangential velocities -- both ride lambda_0, magnitude |u_out|:
@@ -1030,10 +1342,14 @@ apply(
 
   // ---- 8. Pack and sanitise ---------------------------------------------
   pack_ghost(rho_g, u_g, e_g, T_g, Y_g, s_N, s_ghost);
-  if (!outflow_face) {
+  // Passives enter with the Target's share of the lambda_0 content: w_tgt at
+  // an inflow, w_rev under sustained backflow at an outflow (zero otherwise:
+  // they leave, and pack_ghost's interior values are right).
+  const amrex::Real w_pass = outflow_face ? w_rev : w_tgt;
+  if (w_pass > 0.0) {
     if (tgt.passives) {
-      inflow_passives(tgt, w_tgt, s_ghost);
-    } else if ((NUM_ADV + NUM_AUX + NUM_LIN > 0) && (w_tgt > 0.0)) {
+      inflow_passives(tgt, w_pass, s_ghost);
+    } else if (NUM_ADV + NUM_AUX + NUM_LIN > 0) {
       bump(Diag::passive_unset);
     }
   }

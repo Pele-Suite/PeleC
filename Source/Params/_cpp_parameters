@@ -118,13 +118,31 @@ bc_nscbc_relax_t            Real          0.2
 # RECOMMENDED STARTING VALUE 0.5.  The default is 1 only because a wrong beta
 # is far more dangerous than an absent one.  Must be <= 1.
 #
-# Across a periodic tangential direction the transverse stencil is the same
-# on both sides of the seam, except in the corner ghost cells (beyond the
-# domain in both directions), which AmrLevel recomputes from a strip too
-# narrow for it: there the fill is not exactly periodic.  The startup
-# periodic-seam check (run only for beta < 1) reports that mismatch; it is
-# expected, not an error.
+# Across a periodic tangential direction the transverse stencil does not
+# cross the seam (it is one-sided in the row on either side), so the corner
+# ghost cells beyond the domain in both directions, which AmrLevel recomputes
+# on a strip that ends at the seam, equal their periodic images and the seam
+# fluxes stay conservative.  The startup periodic-seam check (run only for
+# beta < 1) reports the corner mismatch, expected 0.
 bc_nscbc_beta               Real          1.0
+
+# Weight on the REACTION source term in the modelled incoming acoustic, same
+# convention as bc_nscbc_beta: 1 discards it (default), 0 includes it fully.
+#
+# A flame near an outflow raises the pressure in the boundary cell at a rate
+# the 1-D relaxation has no model for, so sigma has to absorb it and the mean
+# pressure sits off target.  This supplies the missing dp/dt.  Only worth
+# enabling when the reaction zone is close enough to the boundary to matter --
+# the correct first answer to that situation is to move the boundary.
+#
+# Chemistry conserves mass, and PeleC's constant-volume reactor conserves total
+# internal energy because the formation enthalpies live inside e, so the entire
+# effect is compositional: dp/dY|_{rho,e}.  Exact in closed form for ideal-gas
+# EOS; a directional finite difference along the reaction path is used for SRK.
+# Must lie in [0, 1].  Values below 1 require do_react = 1 with a
+# chem_integrator other than ReactorNull, and an EOS with a reaction rate (not
+# GammaLaw).  Ignored on outflows by pin_farfield.
+bc_nscbc_beta_s             Real          1.0
 
 # Order of the outgoing-invariant extrapolation, 1 or 2.  Verification and
 # debugging knob, not a physics knob; leave at 2.
@@ -136,9 +154,45 @@ bc_nscbc_order              int           2
 # its effective relaxation rate is c/dx, so it does not converge under mesh
 # refinement.  Appropriate for an open boundary onto a large quiescent
 # reservoir; inappropriate for a duct exhausting into a plenum whose true mean
-# pressure is not the target.  bc_nscbc_sigma and bc_nscbc_beta are ignored on
-# outflows when this is set (a value pin has no slot for transverse terms).
+# pressure is not the target.  bc_nscbc_sigma, bc_nscbc_beta and
+# bc_nscbc_beta_s are ignored on outflows when this is set (a value pin has no
+# slot for transverse or reaction-source terms).
 bc_nscbc_pin_farfield       bool          false
+
+# Close the lambda_0 family at an outflow on TEMPERATURE rather than on the
+# linearised entropy invariant.  Matters because PeleC's diffusion operator
+# forms the boundary-face conductive and species fluxes from the NSCBC ghost
+# cells, and with the entropy closure the ghost temperature is a by-product of
+# the acoustic algebra, which overstates the face temperature gradient on a
+# flame-like ramp by 40% (measured in 1-D).  Turn it
+# on when a thermal or compositional structure is near the boundary.  Default
+# false because it changes every outflow result.
+bc_nscbc_extrap_temperature bool          false
+
+# Continue the material (non-acoustic) part of the incoming invariant R_- into
+# the ghost at an outflow, in addition to the relaxation increment.  The
+# material slope is bounded through the entropy family (outgoing, carries no
+# acoustics), which cancels the ghost-pressure bias a dilatational gradient
+# would otherwise leave, without touching reflection, anchoring or the
+# relaxation rate.  For a front SITTING on the outflow it is worth 5% alone
+# and 42% together with bc_nscbc_extrap_temperature; for a front PASSING OUT
+# through the face it is a liability -- at small sigma the quasi-steady model
+# turns the crossing into a runaway.  Requires sigma > 0 (sigma = 0 is
+# rejected).  Default false.  Ignored by pin_farfield.
+bc_nscbc_extrap_material    bool          false
+
+# Treat FIRM reversal at an outflow as a local inflow of reservoir gas: under
+# sustained backflow the lambda_0 ghost content ramps from the frozen interior
+# values to the ambient state the face's bcnormal_nscbc Target carries (T, Y,
+# tangential u), over an outward-Mach band [1e-3, 1e-2].  Without it, a face
+# held in recirculation feeds the domain its own exhaust; with it, the
+# entering gas carries the reservoir state.
+# Breathing reversals (|M| << 1e-3 at the face) never leave the frozen
+# closure either way.  Requires the problem's outflow Target to supply T and
+# Y, and the passives if the problem carries any; a missing one is counted
+# in the fill report and the frozen interior value stands in.  An unset
+# tangential velocity is a reservoir at rest.  Default false.
+bc_nscbc_backflow_material  bool          false
 
 
 # NOTE: pelec.nscbc_adv and pelec.nscbc_diff were removed here.  They were

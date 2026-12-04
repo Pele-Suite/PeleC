@@ -196,8 +196,8 @@ struct PCHypFillExtDir
       //    (ParallelCopy / FillBoundary run before the physical BC fill), so
       //    in place IS the image.  With beta = 1 the result agrees bit for
       //    bit with the one AMReX's corner fix-up computes for the same cell
-      //    on its shifted strip FAB; with transverse terms (beta < 1) the
-      //    strip is too narrow for the tangential stencil and the two differ
+      //    on its shifted strip FAB; with transverse terms (beta < 1) that
+      //    holds because the tangential stencil does not cross the seam
       //    (see the transverse gather below).  (A clamp to the boundary row
       //    here left the corners outside in two periodic directions -- which
       //    the strip fix-up never revisits -- built from the wrong row.)
@@ -358,28 +358,32 @@ struct PCHypFillExtDir
 
       // Tangential neighbours of the boundary cell, for the transverse terms.
       // Across a periodic direction they are read in place, as the row is:
-      // the FAB's cells beyond the seam already hold the periodic images, so
-      // only the FAB bounds clamp and the stencil is the same on both sides
-      // of the seam.  (A domain clamp there made the difference one-sided or
-      // collapsed at the seam, so the solution depended on where the seam
-      // sat.)  The exception is AmrLevel's corner fix-up, which recomputes
-      // ghosts beyond the domain in both the normal and a periodic direction
-      // on a strip only nghost wide in that direction: there the FAB clamp
-      // is what is available, and those corner ghosts differ from their
-      // images (see nscbc_check_periodic_wrap).  In a non-periodic direction
-      // the neighbours are clamped into the domain and the FAB: at a corner
-      // the clamp collapses the stencil and inv_dt falls to a one-sided
-      // spacing, or to zero if both neighbours land on the same cell.
-      // Against a tangential wall or symmetry face the missing neighbour is
-      // known exactly -- it is the wall image of the boundary cell itself -- so
-      // the centred difference is kept there and the fill stays
-      // mirror-symmetric about the wall. An EB-covered neighbour is not fluid
-      // data: the difference falls back to one-sided against the boundary cell,
-      // and both sides covered leaves nothing to difference.  That is geometry,
-      // expected wherever a wall meets the face, so it is not counted (as a
-      // covered boundary cell is not).  A neighbour the mask calls fluid but
-      // whose state is zero or non-finite is bad data: same fallback, counted
-      // as body_state.
+      // the FAB's cells beyond the seam already hold the periodic images.
+      // The stencil does not cross the seam, though: AmrLevel's corner
+      // fix-up recomputes the ghosts beyond the domain in both the normal and
+      // a periodic direction on a strip nghost wide that ends at the seam,
+      // and a difference across the seam there would read past the strip.
+      // One-sided in the row on each side of the seam, judged on the cell's
+      // image, the corner ghosts equal their images (face ghosts) exactly,
+      // so the seam-face fluxes that read both -- diffusion, CTU transverse,
+      // artificial viscosity -- stay conservative.  The price: the transverse
+      // difference in those two rows is one-sided, so the fill near the seam
+      // is not exactly invariant under moving the seam (first order there
+      // instead of second).  Only the strip's far row (nghost cells beyond
+      // the seam), which no domain-face flux reads, still loses a neighbour
+      // (see nscbc_check_periodic_wrap).  In a non-periodic direction the
+      // neighbours are clamped into the domain and the FAB: at a corner the
+      // clamp collapses the stencil and inv_dt falls to a one-sided spacing, or
+      // to zero if both neighbours land on the same cell. Against a tangential
+      // wall or symmetry face the missing neighbour is known exactly -- it is
+      // the wall image of the boundary cell itself -- so the centred difference
+      // is kept there and the fill stays mirror-symmetric about the wall. An
+      // EB-covered neighbour is not fluid data: the difference falls back to
+      // one-sided against the boundary cell, and both sides covered leaves
+      // nothing to difference.  That is geometry, expected wherever a wall
+      // meets the face, so it is not counted (as a covered boundary cell is
+      // not).  A neighbour the mask calls fluid but whose state is zero or
+      // non-finite is bad data: same fallback, counted as body_state.
       //
       // Only pressure and velocity of each neighbour reach the kernel, so
       // the neighbour states pass through one scratch array: holding them
@@ -407,11 +411,19 @@ struct PCHypFillExtDir
           if (d == idir) {
             continue;
           }
+          // Periodic: the stencil never crosses the seam -- it is one-sided
+          // in the row next to it, judged on the cell's periodic image.  A
+          // corner ghost beyond the face and the seam is recomputed by
+          // AMReX's corner fix-up on a strip FAB that stops at the seam, so
+          // only a stencil that does not reach across it gives the corner
+          // and its image (a face ghost) the same value, and the seam fluxes
+          // that read both stay conservative.
           const bool per = (geom.isPeriodic(d) != 0);
-          const int dlo =
-            per ? fab_lo[d] : amrex::max<int>(domlo[d], fab_lo[d]);
-          const int dhi =
-            per ? fab_hi[d] : amrex::min<int>(domhi[d], fab_hi[d]);
+          const int w_d = wrap(d, ivN[d]);
+          const int dlo = per ? ((w_d == domlo[d]) ? ivN[d] : fab_lo[d])
+                              : amrex::max<int>(domlo[d], fab_lo[d]);
+          const int dhi = per ? ((w_d == domhi[d]) ? ivN[d] : fab_hi[d])
+                              : amrex::min<int>(domhi[d], fab_hi[d]);
           int j[2] = {
             amrex::max<int>(ivN[d] - 1, dlo), amrex::min<int>(ivN[d] + 1, dhi)};
           bool ok = true;
@@ -846,12 +858,13 @@ PeleC::nscbc_check_fine_faces() const
 //  ghosts (beyond the domain in the normal and the periodic direction, on
 //  both sides of the seam), which AmrLevel's periodic corner fix-up
 //  recomputes on a strip only nghost wide in the periodic direction.  With
-//  transverse terms on (beta < 1) the tangential stencil is clamped at that
-//  strip's edges, so these ghosts differ from their images by an amount set
-//  by the tangential gradients (up to 6e-2 measured for a pulse with a
-//  tangential velocity bump on the seam corner); it is a property of the
-//  fix-up, not a failure, and no tolerance separates it from a broken fill.
-//  So the check REPORTS the value and aborts only on a non-finite ghost.
+//  transverse terms on (beta < 1) the tangential stencil does not cross the
+//  seam, so these ghosts equal their images exactly and the expected value
+//  is 0 -- except in the strip's far row, nghost cells beyond the seam,
+//  where the strip ends and the stencil loses a neighbour.  No domain-face
+//  flux reads that row, so the check compares the nghost - 1 rows nearer the
+//  seam.  It REPORTS the value (a nonzero one is flagged) and aborts only on
+//  a non-finite ghost.
 //  With beta = 1 the fill is exactly periodic and the check does not run.
 //  Whether the solution is periodic is a question for a translation test
 //  (the same run with the seam moved), not for this check.  The report
@@ -992,10 +1005,11 @@ PeleC::nscbc_check_periodic_wrap()
             r.setSmall(idir, dom.bigEnd(idir) + 1);
           }
         }
+        // nghost - 1 rows: the strip's far row is not periodic (see above).
         reg[0].setSmall(d, dom.bigEnd(d) + 1);
-        reg[0].setBig(d, dom.bigEnd(d) + ng);
+        reg[0].setBig(d, dom.bigEnd(d) + ng - 1);
         img[0] = -n_d * amrex::IntVect::TheDimensionVector(d);
-        reg[1].setSmall(d, dom.smallEnd(d) - ng);
+        reg[1].setSmall(d, dom.smallEnd(d) - ng + 1);
         reg[1].setBig(d, dom.smallEnd(d) - 1);
         img[1] = n_d * amrex::IntVect::TheDimensionVector(d);
 
@@ -1109,6 +1123,12 @@ PeleC::nscbc_check_periodic_wrap()
               << "    (the boundary row is uniform near the seam, so this "
                  "measurement says nothing.)\n";
           }
+          if (worst > 0.0) {
+            amrex::Print()
+              << "    (expected 0: these corner ghosts should equal their "
+                 "images, and the seam fluxes\n"
+              << "    are not conservative while they do not.)\n";
+          }
         }
       }
     }
@@ -1124,6 +1144,7 @@ PeleC::nscbc_params(const int idir)
   p.relax_t = bc_nscbc_relax_t;
   p.order = bc_nscbc_order;
   p.beta = bc_nscbc_beta;
+  p.beta_s = bc_nscbc_beta_s;
   p.pin_farfield = bc_nscbc_pin_farfield;
   // Only the ratio sigma/L_ref is physical.  L_ref is fixed to the domain
   // extent along the boundary normal so that sigma keeps the meaning it has
@@ -1132,6 +1153,9 @@ PeleC::nscbc_params(const int idir)
   // probhi(idir) and was therefore silently wrong for any domain not
   // anchored at the origin.
   const auto& geom = amrex::DefaultGeometry();
+  p.extrap_temperature = bc_nscbc_extrap_temperature;
+  p.extrap_material = bc_nscbc_extrap_material;
+  p.backflow_material = bc_nscbc_backflow_material;
   p.L_ref = geom.ProbHi(idir) - geom.ProbLo(idir);
   return p;
 }
@@ -1316,21 +1340,70 @@ PeleC::nscbc_report_diagnostics(const int step)
   const amrex::Long total =
     h[pc_nscbc::Diag::reversed] + h[pc_nscbc::Diag::body_state] +
     h[pc_nscbc::Diag::eos_failure] + h[pc_nscbc::Diag::floored] +
-    h[pc_nscbc::Diag::transverse_drop] + h[pc_nscbc::Diag::stencil_short] +
-    h[pc_nscbc::Diag::target_incomplete] + h[pc_nscbc::Diag::passive_unset];
-  if (amrex::ParallelDescriptor::IOProcessor() && (total > 0 || verbose > 1)) {
+    h[pc_nscbc::Diag::transverse_drop] + h[pc_nscbc::Diag::source_drop] +
+    h[pc_nscbc::Diag::stencil_short] + h[pc_nscbc::Diag::target_incomplete] +
+    h[pc_nscbc::Diag::passive_unset];
+  const amrex::Long structure = h[pc_nscbc::Diag::structure];
+  if (
+    amrex::ParallelDescriptor::IOProcessor() &&
+    (total > 0 || structure > 0 || verbose > 1)) {
     amrex::Print() << "  NSCBC fallbacks since last report:" << "  supersonic "
                    << h[pc_nscbc::Diag::supersonic] << ",  flow reversal "
                    << h[pc_nscbc::Diag::reversed] << ",  EB covered stencil "
                    << h[pc_nscbc::Diag::body_state] << ",  EOS failure "
                    << h[pc_nscbc::Diag::eos_failure] << ",  floored "
                    << h[pc_nscbc::Diag::floored] << ",  transverse dropped "
-                   << h[pc_nscbc::Diag::transverse_drop] << ",  short stencil "
+                   << h[pc_nscbc::Diag::transverse_drop] << ",  source dropped "
+                   << h[pc_nscbc::Diag::source_drop] << ",  short stencil "
                    << h[pc_nscbc::Diag::stencil_short]
                    << ",  target incomplete "
                    << h[pc_nscbc::Diag::target_incomplete]
-                   << ",  inflow passives unset "
-                   << h[pc_nscbc::Diag::passive_unset] << "\n";
+                   << ",  passives unset " << h[pc_nscbc::Diag::passive_unset]
+                   << "\n";
+    if (structure > 0) {
+      // Advisory, not a fallback: a front is in the outflow boundary cells.
+      // A flame there is what the flame closures exist for; a front without
+      // heat release is not.  The advice depends on what is already set.
+      const bool flame_recipe =
+        bc_nscbc_extrap_temperature && (bc_nscbc_beta_s < 1.0);
+      amrex::Print()
+        << "  NSCBC: material structure (|dS| > 5% of rho per cell) sat in "
+        << structure << " outflow boundary-cell fills since the last report.\n"
+        << "         A front is on this outflow.";
+      if (bc_nscbc_pin_farfield) {
+        amrex::Print()
+          << "  The outflow is pinned (pin_farfield = 1): bc_nscbc_sigma, "
+             "beta_s and\n"
+          << "         extrap_material do not act on it.  If this front "
+             "burns, set\n"
+          << "         bc_nscbc_extrap_temperature = 1; for the other "
+             "closures, unpin.\n";
+      } else if (flame_recipe) {
+        amrex::Print()
+          << "  The flame closures are on (extrap_temperature = 1, beta_s = "
+          << bc_nscbc_beta_s
+          << ").\n         If this front does not burn, raise bc_nscbc_sigma "
+             "toward 16 instead.\n";
+      } else if (nscbc_reacting() && pc_nscbc::eos_has_reaction_rate) {
+        amrex::Print()
+          << "  If it burns, set bc_nscbc_extrap_temperature = 1 and\n"
+          << "         bc_nscbc_beta_s = 0 before it crosses; if it does not, "
+             "raise bc_nscbc_sigma toward 16\n"
+          << "         instead (extrap_temperature alone over-vents an inert "
+             "front at low sigma).\n";
+      } else {
+        amrex::Print() << "  Without a reaction source, raise bc_nscbc_sigma "
+                          "toward 16 "
+                          "rather than enabling\n"
+                       << "         bc_nscbc_extrap_temperature (alone it "
+                          "over-vents an inert front at low sigma).\n";
+      }
+      if (bc_nscbc_extrap_material && !bc_nscbc_pin_farfield) {
+        amrex::Print()
+          << "         bc_nscbc_extrap_material is on: turn it off "
+             "if this front is crossing the boundary.\n";
+      }
+    }
   }
   nscbc_diag().assign(nscbc_ncounters, 0);
   // The reset itself is a device fill on the current stream; the next
