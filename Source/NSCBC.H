@@ -396,6 +396,10 @@ enum : int {
                      // (Target::passives) where gas enters -- an inflow, or an
                      // outflow under backflow_material: the interior values
                      // were kept, so nothing about them enters.
+  register_frozen,   // a boundary register (pelec.bc_nscbc_nri / _ndnr) was
+                     // left at its previous value for one advance: the band
+                     // cell's state was not usable (non-finite p, or
+                     // non-positive rho or c), so its corrections are stale.
   structure,         // advisory, not a fallback: material (entropy-family)
                      // structure above 5% of rho per cell sat in an outflow
                      // boundary cell; the report then advises the flame

@@ -86,8 +86,9 @@ set_state(Real* s, Real rho, Real u, Real T, const Real Y[NUM_SPECIES])
 #if NUM_ADV > 0
   // Nonzero, distinct, per-unit-mass values, so that a build with passive
   // scalars actually exercises pack_ghost's UFA handling: C1's uniform-state
-  // loop runs over ALL NVAR components and catches any slot the fill drops
-  // or mis-scales.
+  // loop runs over ALL NVAR components and catches a slot the fill drops
+  // (its ghosts start NaN) or scales by a constant; C16 catches a missing
+  // density ratio, which a uniform state cannot see.
   for (int k = 0; k < NUM_ADV; k++) {
     s[UFA + k] = rho * 0.1 * static_cast<Real>(k + 1);
   }
@@ -504,6 +505,14 @@ check_uniform()
       prm.relax_u = sig;
       prm.relax_t = sig;
       Field g = f;
+      // NaN ghosts: a slot the fill never writes is then caught by
+      // sanitize_ghost and counted as a fallback, not silently right.
+      for (int layer = 1; layer <= NG; layer++) {
+        for (int v = 0; v < NVAR; v++) {
+          g.at(-layer)[v] = std::numeric_limits<Real>::quiet_NaN();
+          g.at(cs.n - 1 + layer)[v] = std::numeric_limits<Real>::quiet_NaN();
+        }
+      }
       amrex::Long diag[pc_nscbc::Diag::count] = {0};
       fill_bcs(g, in, out, prm, dx, diag);
       amrex::Long fallbacks = 0;
@@ -592,13 +601,17 @@ check_relaxation_signs()
   }
 
   // --- inflow: interior normal velocity above target -> ghost moves down
-  //     toward it; interior T above target -> ghost T moves down.
+  //     toward it; interior T above target -> ghost T moves down; interior
+  //     tangential velocity off the (zero) target -> ghost moves toward 0.
   for (int sgn : {+1, -1}) {
     Real rho = 0.0, e = 0.0;
     eos.PYT2RE(cs.p0, Y, 400.0, rho, e);
     const Real u_int = (sgn == +1) ? 4.0e3 : -4.0e3; // inflow through the face
+    const Real v_int = 1.0e3;                        // tangential, target 0
     Real sN[NVAR], sg[NVAR];
     set_state(sN, rho, u_int, 400.0, Y);
+    sN[UMY] = rho * v_int;
+    sN[UEDEN] += 0.5 * rho * v_int * v_int;
     pc_nscbc::Target t;
     t.type = pc_nscbc::Type::inflow;
     t.u[0] = (sgn == +1) ? 2.0e3 : -2.0e3; // want less inflow
@@ -626,6 +639,13 @@ check_relaxation_signs()
     check(
       q.T < 400.0 && q.T > t.T,
       "inflow relax_t moves temperature toward target", buf);
+    const Real v_g = sg[UMY] / sg[URHO];
+    std::snprintf(
+      buf, sizeof(buf), "%s face: v %.3f -> %.3f cm/s (target 0)",
+      (sgn == +1 ? "lo" : "hi"), v_int, v_g);
+    check(
+      v_g >= 0.0 && v_g < v_int,
+      "inflow relax_t moves tangential velocity toward target", buf);
   }
 }
 
@@ -718,32 +738,44 @@ check_species()
   check(resid < 1e-14, "UEDEN == UEINT + KE exactly", buf);
 }
 
-// The NDNR outlet register as PeleC::nscbc_update_registers (added in part
-// 6/7 of the NSCBC series) keeps
-// it: seeded on the first update, updated once per step after the advance,
-// tau = 6 L / c, the outgoing invariant referenced to an EMA'd impedance,
-// and the composed correction the outgoing-wave pressure
-// p'_+ = 1/2 rho c_ref (R_out - EMA(R_out)).  hi face: u_out = u.
+// The NDNR outlet register exactly as PeleC::nscbc_update_registers (part
+// 6/7 of the NSCBC series) keeps it: seeded on the first update (dp = 0),
+// updated once per step after the advance, w = dt / (6 L / c + dt) with the
+// local c, separate EMAs of u_out and p, and a slowly-EMA'd reference
+// impedance rc_ref (the PREVIOUS ema_rhoc; the local rho c on the seeding
+// step).  The outgoing invariant's departure from its mean is formed from
+// the two deviations,
+//   dR_out = (u_out - EMA(u_out)) + (p - EMA(p)) / rc_ref,
+// and the composed correction is the outgoing-wave pressure
+// p'_+ = 1/2 rc_ref dR_out.  hi face: u_out = u.
+//
+// Never EMA(u + p / rc_ref) itself: the mean p / rho c (~2e4 cm/s in air)
+// turns any change of the impedance into a spurious wave -- a flame leaving
+// through the outlet halves rho c there (see Source/BCfill.cpp, reg::ema_p,
+// and check_ndnr_impedance_step).  For a fixed impedance the two forms agree.
 struct NdnrRegister
 {
   bool seeded = false;
-  Real ema_R = 0.0, ema_rc = 0.0, dp = 0.0;
+  Real ema_u = 0.0, ema_p = 0.0, ema_rc = 0.0, dp = 0.0;
   void update(const Prim& qb, Real L, Real dt)
   {
     const Real cb = sound_speed(qb);
     const Real rhoc = qb.rho * cb;
     const Real rc_ref = seeded ? ema_rc : rhoc;
-    const Real R_out = qb.u + qb.p / rc_ref;
+    const Real u_out = qb.u;
     const Real w = dt / (6.0 * L / cb + dt);
     if (!seeded) {
-      ema_R = R_out;
+      ema_u = u_out;
+      ema_p = qb.p;
       ema_rc = rhoc;
       seeded = true;
     } else {
-      ema_R += w * (R_out - ema_R);
+      ema_u += w * (u_out - ema_u);
+      ema_p += w * (qb.p - ema_p);
       ema_rc += w * (rhoc - ema_rc);
     }
-    dp = 0.5 * rc_ref * (R_out - ema_R);
+    const Real dR_out = (u_out - ema_u) + (qb.p - ema_p) / rc_ref;
+    dp = 0.5 * rc_ref * dR_out;
   }
   Real target(Real p_t) const { return seeded ? p_t + dp : p_t; }
 };
@@ -1752,6 +1784,9 @@ check_sustained_recirculation()
     Real rho = 0.0, e = 0.0;
     eos.PYT2RE(1.05 * cs.p0, Y, 500.0, rho, e);
     Real sN[NVAR], sg_off[NVAR], sg_on[NVAR];
+    // NaN until written, so a slot the fill drops cannot pass on stale data.
+    std::fill_n(sg_off, NVAR, std::numeric_limits<Real>::quiet_NaN());
+    std::fill_n(sg_on, NVAR, std::numeric_limits<Real>::quiet_NaN());
     set_state(sN, rho, -4.0, 500.0, Y); // |M| ~ 1e-4: a breath
     pc_nscbc::Params prm;
     prm.L_ref = cs.L;
@@ -1857,7 +1892,7 @@ check_diffusive_gradient()
   std::snprintf(
     buf, sizeof(buf), "implied face dT/dx is %.1f%% of the interior value",
     100.0 * (T_g - get_prim(sN).T) / dT_cell);
-  check(true, "  (reported) face temperature gradient", buf);
+  report("  (reported) face temperature gradient", buf);
 
   // Species: Y is minmod-extrapolated, so it should be a clean continuation.
   // Uniform composition here, so the ghost must reproduce it exactly.
@@ -1887,12 +1922,13 @@ check_diffusive_gradient()
     "%.1f%% of the interior value",
     100.0 * (T_g - get_prim(sN).T) / dT_cell,
     100.0 * (T_gT - get_prim(sN).T) / dT_cell);
-  check(true, "  (reported) the two closures side by side", buf);
+  report("  (reported) the two closures side by side", buf);
 
   // The point of the closure is the DIFFUSIVE flux, so it must not have cost
   // anything on the hyperbolic side: a uniform state must still come back
   // exactly, at every layer.
   Real su[NVAR], sgu[NVAR];
+  std::fill_n(sgu, NVAR, std::numeric_limits<Real>::quiet_NaN());
   set_state(su, rho_of(cs.T0), u0, cs.T0, Y);
   Real worst = 0.0;
   for (int layer = 1; layer <= 4; layer++) {
@@ -3234,6 +3270,40 @@ check_reaction_source()
   check(
     ok_c && std::abs(cold) < 1e-6 * std::abs(analytic),
     "cold, unreacting state gives a negligible source", buf);
+
+  // beta_s routes S_p into the incoming wave with the right sign and weight.
+  // At an outflow on a uniform stencil at the target pressure, the only
+  // difference beta_s = 0 makes is L_in += S_p, so the ghost pressure moves
+  // by exactly -layer dx S_p / (2 (c - u_out)); a flipped sign gives -1.
+  {
+    const int layer = 3;
+    const Real u_out = 1.0e3; // hi face: positive u is outflow
+    const Real dx = 0.1;
+    Real s_out[NVAR], sg0[NVAR], sg1[NVAR];
+    set_state(s_out, rho, u_out, T0, Y);
+    const pc_nscbc::CellPrim qo = pc_nscbc::cell_primitives(s_out);
+    bool ok_o = true;
+    const Real S_p = pc_nscbc::reaction_dpdt(qo, ok_o);
+    pc_nscbc::Target out;
+    out.type = pc_nscbc::Type::outflow;
+    out.p = qo.p;
+    pc_nscbc::Params prm;
+    prm.L_ref = 1.0;
+    prm.sigma = 0.25;
+    prm.beta_s = 1.0;
+    pc_nscbc::apply(s_out, s_out, s_out, 3, dx, 0, -1, layer, out, prm, sg1);
+    prm.beta_s = 0.0;
+    pc_nscbc::apply(s_out, s_out, s_out, 3, dx, 0, -1, layer, out, prm, sg0);
+    const Real dp =
+      pc_nscbc::cell_primitives(sg0).p - pc_nscbc::cell_primitives(sg1).p;
+    const Real dp_th = -layer * dx * S_p / (2.0 * (qo.c - u_out));
+    std::snprintf(
+      buf, sizeof(buf), "ghost dp(beta_s 0 - 1) = %.4e vs %.4e predicted", dp,
+      dp_th);
+    check(
+      ok_o && (std::abs(S_p) > 0.0) && (std::abs(dp / dp_th - 1.0) < 1.0e-2),
+      "beta_s = 0 adds S_p to the incoming wave (sign, weight)", buf);
+  }
 #endif
 }
 
@@ -3424,7 +3494,8 @@ struct DuctForcedResult
 
 // Harmonic forcing of the inflow target against the reflecting far end.
 // Settles for n_settle acoustic round trips (forcing on throughout), then
-// projects n_per integer periods.  The Fourier projection at f ignores DC,
+// projects exactly n_per integer periods (both window ends clipped).  Over
+// an exact integer-period window the Fourier projection at f ignores DC,
 // so the mean-flow offset never needs subtracting.
 //
 // nri = true prototypes the BOUNDARY-REGISTER architecture (design doc II.2,
@@ -3545,18 +3616,23 @@ duct_forced(
     t += dt;
 
     if (t > t_meas0) {
+      // Weight by the part of the step inside [t_meas0, t_end]: the last
+      // step is clipped to t_end above, and this clips the first one to
+      // t_meas0, so the window is exactly n_per periods.  A whole first
+      // step would leak 2 DC delta/T_w of the mean flow into I_u and I_in.
+      const Real w = std::min(dt, t - t_meas0);
       const Prim qb = get_prim(f.at(0));
       const Real sn = std::sin(om * t), cn = std::cos(om * t);
-      us += qb.u * sn * dt;
-      uc += qb.u * cn * dt;
+      us += qb.u * sn * w;
+      uc += qb.u * cn * w;
       const Real R_in = qb.u + qb.p / (rho0 * c0); // enters through the lo face
-      rs += R_in * sn * dt;
-      rc += R_in * cn * dt;
-      wsum += dt;
+      rs += R_in * sn * w;
+      rc += R_in * cn * w;
+      wsum += w;
       for (int i = 0; i < cs.n; i++) {
         const Real p = get_prim(f.at(i)).p;
-        psum[i] += p * dt;
-        p2sum[i] += p * p * dt;
+        psum[i] += p * w;
+        p2sum[i] += p * p * w;
       }
     }
   }
@@ -3754,8 +3830,10 @@ run_t3_t5(bool profiles, int n, Real relax_cli)
     char buf[220];
     std::snprintf(
       buf, sizeof(buf), "I_u(relax_u=0) = %.4f at f = 0.8 f0", Iu_row[0]);
+    // Exactly zero up to the projection's rectangle-rule residual (~1e-4)
+    // now that the window is exact; 0.01 is margin, not tolerance.
     check(
-      Iu_row[0] < 0.05, "relax_u = 0 injects nothing (no amplitude slot: I.3e)",
+      Iu_row[0] < 0.01, "relax_u = 0 injects nothing (no amplitude slot: I.3e)",
       buf);
     std::snprintf(
       buf, sizeof(buf), "I_u = %.3f -> %.3f -> %.3f for relax_u 0.5 -> 2 -> 5",
@@ -4006,14 +4084,19 @@ check_inflow_passives()
   for (int k = 0; k < NUM_SPECIES; k++) {
     in.Y[k] = Y[k];
   }
+  // The interior is off the Target's T, so relax_t puts the ghost at a
+  // different density and the kept passive (per unit mass) is exact only if
+  // pack_ghost scales the conserved UFA by rho_g / rho_N.  The ghost starts
+  // NaN, so a slot the fill never writes cannot pass by accident.
   Real rho = 0.0, e = 0.0, sN[NVAR], sg[NVAR];
-  eos.PYT2RE(cs.p0, Y, 300.0, rho, e);
-  set_state(sN, rho, 1.0e3, 300.0, Y);
+  eos.PYT2RE(cs.p0, Y, 350.0, rho, e);
+  set_state(sN, rho, 1.0e3, 350.0, Y);
   for (int k = 0; k < NUM_ADV; k++) {
     sN[UFA + k] = rho * 0.7;
   }
 
   amrex::Long diag[pc_nscbc::Diag::count] = {0};
+  std::fill(sg, sg + NVAR, std::numeric_limits<Real>::quiet_NaN());
   pc_nscbc::apply(sN, sN, sN, 3, dx, 0, +1, 1, in, prm, sg, diag);
   const Real kept = sg[UFA] / sg[URHO];
   in.passives = true;
@@ -4021,6 +4104,7 @@ check_inflow_passives()
     in.adv[k] = 0.1 * static_cast<Real>(k + 1);
   }
   amrex::Long diag2[pc_nscbc::Diag::count] = {0};
+  std::fill(sg, sg + NVAR, std::numeric_limits<Real>::quiet_NaN());
   pc_nscbc::apply(sN, sN, sN, 3, dx, 0, +1, 1, in, prm, sg, diag2);
   Real err = 0.0;
   for (int k = 0; k < NUM_ADV; k++) {
@@ -4137,6 +4221,73 @@ check_ndnr_long_time()
     "NDNR settles in a vented duct over 60 L/c", buf);
 }
 
+// C17b: the NDNR register under an impedance step.  The outlet's p and u
+//      are held fixed while rho c halves over 1e-5 s (T 300 -> ~1200 K at
+//      constant p: a flame leaving through the outlet).  There is no wave,
+//      so the register's correction must stay zero.  PeleC's form (separate
+//      EMAs of u and p, NdnrRegister) gives exactly 0; the single
+//      EMA(u + p / rc_ref) it replaced reads the drift of the mean
+//      p / rc_ref as a pressure wave -- ~1e5 dyn/cm^2 here, the 14% wave
+//      NSCBC-FlameOutflow measured.  It is run alongside so the scenario is
+//      shown to discriminate between the two.
+void
+check_ndnr_impedance_step()
+{
+  const Case cs;
+  auto eos = pele::physics::PhysicsType::eos();
+  Prim q{};
+  for (int k = 0; k < NUM_SPECIES; k++) {
+    q.Y[k] = air_Y(k);
+  }
+  q.u = 1.0e3; // a mean outflow: the u deviation must cancel too
+  q.p = cs.p0;
+  auto at_T = [&](Real T) {
+    Real e = 0.0;
+    q.T = T;
+    eos.PYT2RE(q.p, q.Y, T, q.rho, e);
+  };
+  at_T(cs.T0);
+  const Real rc0 = q.rho * sound_speed(q);
+
+  NdnrRegister reg;
+  // The form PeleC dropped, kept here only as the contrast.
+  bool old_seeded = false;
+  Real old_R = 0.0, old_rc = 0.0, old_max = 0.0;
+  const Real dt = 2.5e-7, t_ramp = 1.0e-5, t_end = 4.0e-3; // ~2 tau
+  Real t = 0.0, new_max = 0.0;
+  while (t < t_end) {
+    t += dt;
+    const Real s = std::min(t / t_ramp, 1.0);
+    at_T(cs.T0 * (1.0 + 3.0 * s));
+    reg.update(q, cs.L, dt);
+    new_max = nmax(new_max, std::abs(reg.dp));
+
+    const Real cb = sound_speed(q);
+    const Real rhoc = q.rho * cb;
+    const Real rc_ref = old_seeded ? old_rc : rhoc;
+    const Real R_out = q.u + q.p / rc_ref;
+    const Real w = dt / (6.0 * cs.L / cb + dt);
+    if (!old_seeded) {
+      old_R = R_out;
+      old_rc = rhoc;
+      old_seeded = true;
+    } else {
+      old_R += w * (R_out - old_R);
+      old_rc += w * (rhoc - old_rc);
+    }
+    old_max = nmax(old_max, std::abs(0.5 * rc_ref * (R_out - old_R)));
+  }
+  const Real rc1 = q.rho * sound_speed(q);
+  char buf[220];
+  std::snprintf(
+    buf, sizeof(buf),
+    "rho c x%.3f at fixed p, u: max |dp| %.2e (one-EMA form %.2e) dyn/cm^2",
+    rc1 / rc0, new_max, old_max);
+  check(
+    (new_max < 1.0e-9 * cs.p0) && (old_max > 1.0e3),
+    "NDNR register ignores an impedance step", buf);
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -4233,6 +4384,8 @@ main(int argc, char* argv[])
       "\nC17 NDNR long-time check: SKIPPED under SRK (dynamic; "
       "EOS-independent, gated under Fuego)\n");
 #endif
+    std::printf("\nC17b NDNR register under an impedance step\n");
+    check_ndnr_impedance_step();
     std::printf("\nC7  reaction source term\n");
     check_reaction_source();
     std::printf("\nC8  diffusive behaviour of the ghost\n");

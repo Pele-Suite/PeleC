@@ -33,16 +33,16 @@ to exercise check C7, which is skipped otherwise:
 
 ```sh
 cmake -S . -B build_lidryer -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer
-cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 73/73 (air: 69/69)
+cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 75/75 (air: 70/70)
 ```
 
 Two further build axes, both run in CI (the `NSCBC-Driver` job):
 
 ```sh
-cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 72/72: pack_ghost's
-cmake --build build_adv && ./build_adv/nscbc1d              # passive-scalar path
+cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 73/73: C16 gates
+cmake --build build_adv && ./build_adv/nscbc1d              # the passive-scalar path
 cmake -S . -B build_srk -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer -DPELE_EOS=SRK
-cmake --build build_srk && ./build_srk/nscbc1d              # 51/51 static checks
+cmake --build build_srk && ./build_srk/nscbc1d              # 53/53 static checks
 ```
 
 The SRK build is the EOS-portability claim made checkable: the kernel keeps
@@ -75,13 +75,13 @@ relationships rather than on hard-coded numbers.
 
 | | Check | What a failure means |
 |---|---|---|
-| **C1** | A uniform state is reproduced exactly in every ghost layer, at every σ, for both inflow and outflow | The kernel is manufacturing a gradient out of nothing; everything downstream is meaningless |
-| **C2** | Every relaxation moves the boundary *toward* its target, on both the lo and hi face | A sign error. This is the assertion the legacy Fortran lacked, and its absence is why users had to be told "`relax_T` must be negative" |
+| **C1** | A uniform state is reproduced exactly in every ghost layer, at every σ, for both inflow and outflow; the ghosts start NaN, so a component the fill never writes counts as a fallback | The kernel is manufacturing a gradient out of nothing; everything downstream is meaningless |
+| **C2** | Every relaxation moves the boundary *toward* its target, on both the lo and hi face: outflow pressure (σ), inflow normal velocity (`relax_u`), inflow temperature and tangential velocity (`relax_t`) | A sign error. This is the assertion the legacy Fortran lacked, and its absence is why users had to be told "`relax_T` must be negative" |
 | **C3** | Outflow *extrapolates* composition rather than imposing it; inflow imposes it exactly; `Σ Y = 1` and `UEDEN = UEINT + KE` hold to round-off | Species over-specification at outflow (the legacy defect), or a broken state identity |
 | **C4** | Acoustic reflection of a pressure pulse: below 1% at σ=0.25, essentially zero at σ=0, and 2nd-order extrapolation no worse than 1st | The extrapolation or the invariant algebra is wrong |
 | **C5** | The relaxation is a **rate**: grid-independent, and equal to `K = σ(1−M²)c/L` | The parameterisation has drifted to a value-blend, whose effective rate scales as `c/Δx` and therefore doubles when the mesh does |
 | **C6** | Supersonic, reversed-flow and covered-stencil fallbacks each return a finite physical state and increment their counter. A fully covered boundary cell is *declined*: `apply()` returns false, counts `body_state` and leaves the ghost untouched for the caller. Every incomplete Target is a counted substitution (`target_incomplete`) with the interior value standing in: an outflow without `p`, an inflow without `T` or with `Y` summing to zero, a supersonic inflow without `p`; with `p` a supersonic inflow is an exact full-state imposition. Under `backflow_material`, a firmly reversed outflow takes the reservoir T from a complete Target, and a missing T or Y is counted with the frozen value kept. In a passive-scalar build, unset passives on a supersonic inflow or a backflowing outflow count `passive_unset`, and set ones are imposed. (`stencil_short` is counted by PeleC's fill loop, not by `apply()`, so the driver cannot reach it.) | A silent fallback — i.e. a bug that will not be found in production; a declined cell written anyway; or a ghost quietly borrowing a value from a domain it should be causally upstream of |
-| **C7** | The closed-form reaction source `dp/dt|_react` matches a directional finite difference along the reaction path, converging as τ→0; chemistry conserves mass; a cold state gives zero | The thermodynamics of `reaction_dpdt()` is wrong. Skipped automatically when the mechanism has no reactions |
+| **C7** | The closed-form reaction source `dp/dt|_react` matches a directional finite difference along the reaction path, converging as τ→0; chemistry conserves mass; a cold state gives zero; `beta_s = 0` moves the outflow ghost pressure by exactly −layer·dx·S_p/(2(c−u_out)) | The thermodynamics of `reaction_dpdt()` is wrong, or `beta_s` feeds S_p into the incoming wave with the wrong sign or weight. Skipped automatically when the mechanism has no reactions |
 | **C8** | On a flame-like temperature ramp the entropy closure's ghost overstates the face temperature gradient by 40%; `extrap_temperature` reproduces the ramp exactly and still returns a uniform state to round-off | The diffusion operator reads these ghosts, so this is the conductive heat flux leaving the domain being wrong |
 | **C9** | (a) Extrapolating `R₊` across a normal velocity gradient manufactures ghost pressure `½ρc·ℓ·δu`, exactly, and order 1 gives exactly zero. With `extrap_material`, on the mass-conserving form of the same ramp, the bias vanishes while the ghost keeps the full `du/dn`. (b) A heat band at the boundary produces a σ-suppressed offset (gated: the σ = 0.25 offset is more than twice the σ = 16 one) that the order control, reported, shows is *not* the extrapolation — order 1 leaves an offset as large or larger | The ghost-pressure bias mechanism, isolated. (b) failing to isolate it dynamically is why C10 and C11 exist |
 | **C10** | The source-free ramp: mass/momentum-consistent, no sustainer. Its own negative result — a source-free expansion cannot persist in a duct — plus a reported row showing `extrap_material` holds a *decaying* ramp alive at the face, which is its known cost | Nothing; the gated content moved to C11 |
@@ -90,8 +90,9 @@ relationships rather than on hard-coded numbers.
 | **C13** | (a) The outflow closure is a *continuous* function of the interior normal velocity through `u_out = 0` — a swept flame-like stencil shows no outlier jump in ghost p, u or T at the crossing; (b) an over-pressured transient reversal still relaxes: ghost p toward target AND ghost `u_out` pushed outward; (c) a firm reversal does NOT extrapolate material content: with T falling toward the face, the ghost keeps the interior's own T | The reversal handling has drifted from either of its two proven properties. The 2026-08 NSCBC-Chamber production A/B (that case's README) caught both failure modes in sequence: a dedicated reversal branch that dropped `dR₊`, `S_p` and `T_in` and froze the ghost velocity put a 4.2e3 dyn/cm² step at `u_out = 0` (vs 1.2e-2 sweep variation, fails a/b) and fed a growing dither and a spurious 0.3 atm spike; unifying the closure *without* upwinding the material slopes (fails c, ghost T 341.5 vs 400 K) instead fed the cold runaway — extrapolated outward-cooling ghosts advected back in, 385 → 89 K in 42 µs, NaN. The shipped closure passes all three: unified acoustics, `w_mat`-upwinded material slopes |
 | **C14** | A duct held in steady INFLOW through an outflow face (lo face relaxes to a low-pressure sink, hi face is an outflow whose Target also carries the 300 K reservoir state; interior starts at 600 K): the frozen-material closure keeps the hi half at 597 K — the domain feeds on its own exhaust — while `backflow_material` flushes it to 299.5 K on the advective clock; a static probe confirms the Mach-[10⁻³,10⁻²] ramp is bit-inert at breathing amplitudes | Sustained recirculation is being fed recycled interior gas (the flag off is that, by design — but the FLUSH failing with the flag on means the reservoir ramp is broken), or the ramp has crept down into breathing amplitudes where the chamber's transient physics must stay frozen |
 | **C15** | Reversal at an INFLOW (a chamber pushing back through its inlet): (a) the ghost is a *continuous* function of the interior normal velocity through `u_out = 0` — the material content hands over from the Target to the interior across a 1e-3 Mach band; (b) firmly reversed, the velocity relaxation still pulls toward the target, and the reversal is counted | The inflow switches to a zero-gradient copy at `u_out = 0`, an O(1) jump in ghost T, u and Y (the defect the outflow side already removed) |
-| **C16** | (passive-scalar build only) An inflow with `Target::passives` set imposes the passive scalars exactly; unset, the ghost keeps the interior values and `passive_unset` is counted | Passive scalars at an inflow are silently zero-gradient: no information about them enters |
+| **C16** | (passive-scalar build only) An inflow with `Target::passives` set imposes the passive scalars exactly; unset, the ghost keeps the interior values per unit mass — at a ghost density different from the interior's, so `pack_ghost`'s ρ_g/ρ_N scaling is exercised — and `passive_unset` is counted | Passive scalars at an inflow are silently zero-gradient: no information about them enters |
 | **C17** | NDNR over many register time constants: a vented closed duct (wall + outflow) with a uniform overpressure settles to the target over 60 L/c at σ = 1 and 16 (classical σ = 16 reported) | The register composition is a lagged loop on the mean pressure; the first NDNR form (relaxing on `p − EMA(p)`) passed every 1.6 L/c test and grew to O(1) here |
+| **C17b** | The NDNR register (`NdnrRegister`, PeleC's `nscbc_update_registers` form) under an impedance step: p and u held fixed at the outlet while ρc halves over 1e-5 s (T 300 → 1200 K) must give `dp` = 0; the single-EMA `u + p/ρc` form it replaced, run alongside, gives ~1e5 dyn/cm² and must (the scenario discriminates). Runs under SRK too | The register invariant is formed from one EMA of `u + p/ρc` again: a flame leaving through an NDNR outlet then reads as a 14% pressure wave (NSCBC-FlameOutflow) |
 
 C4 also measures the **inflow** reflection curve: R = 2.3% / 4.8% / 19% / 57% at `relax_u` = 0.5 / 2 / 10 / 50 — soft inlets swallow acoustics, stiff ones are walls; the default reflects under 5%. And the kernel now carries a **transit guard**: an advisory counter (`material structure`) that fires when |dS| > 5% of ρ per cell sits in an outflow boundary cell — the configuration whose crossing the σ = 0.25 default does not survive.
 
@@ -277,10 +278,10 @@ gain 1/|1+e^{iθ}| is the reference:
 
 | relax_u | I_u at 0.8 f₀ | I_u at f₀ | I_u at 1.2 f₀ |
 |---|---|---|---|
-| 0 | 0.011 | 0.013 | 0.016 |
-| 0.5 | 0.137 | 0.013 | 0.073 |
-| 2 | 0.949 | 0.010 | 0.244 |
-| 5 | 2.709 | 0.146 | 0.455 |
+| 0 | 0.000 | 0.000 | 0.000 |
+| 0.5 | 0.140 | 0.001 | 0.075 |
+| 2 | 0.949 | 0.010 | 0.245 |
+| 5 | 2.702 | 0.140 | 0.456 |
 
 Three findings, all design-doc I.3e made quantitative. **relax_u = 0
 injects nothing** (gated): the GC inflow has no amplitude slot — a
@@ -288,11 +289,11 @@ time-varying target enters only through the relaxation, so the injection
 vanishes with the stiffness. This is the exact opposite of NRI's I ≡ 1 at
 any K. **Off-resonance injection is monotone in relax_u but not faithful
 anywhere** (gated on the monotonicity): 14% of the target at relax_u = 0.5,
-95% at 2 — and 271% at 5, overshooting, because the duct's return wave and
+95% at 2 — and 270% at 5, overshooting, because the duct's return wave and
 the relaxation's response interfere and the closed loop has no notion of
 the difference between "target not met" and "reflection arriving".
-**On resonance the injection collapses instead of over-driving** (I_u ≈
-0.01 at every stiffness while I_in stays order-1): the quarter-wave mode
+**On resonance the injection collapses instead of over-driving** (I_u ≤
+0.01 up to relax_u = 2 and 0.14 at 5, while I_in stays order-1): the quarter-wave mode
 has a velocity node at the driven end, and a velocity relaxation cannot
 impose a signal at a velocity node — the incoming wave it launches returns
 inverted and cancels it. An inlet that must both hold a mean and inject a
@@ -310,26 +311,29 @@ boundary-registers architecture with the kernel untouched. I_in
 
 | inlet model | I_in over the 9-point matrix |
 |---|---|
-| classical | 0.07 – 4.7 |
-| NRI register alone | 0.22 – 0.95 |
-| `Target::dudt` feed-forward alone | 0.85 – 5.24 |
-| **register + feed-forward** | **0.89 – 1.08, incl. on resonance** |
+| classical | 0.12 – 4.7 |
+| NRI register alone | 0.13 – 0.92 |
+| `Target::dudt` feed-forward alone | 0.86 – 5.24 |
+| **register + feed-forward** | **0.94 – 1.03, incl. on resonance** |
 
 The register-only NRI transplant fails structurally (the value form has no
 amplitude slot to protect — I.3e measured); `dudt` is that slot, stateless
 and now in the kernel; the register's real job is the *learned reference
 mean* that lets the relaxation ignore the returning wave. Together they
-put I_in within ~10% of unity at every stiffness and frequency, and the
+put I_in within ~6% of unity at every stiffness and frequency, and the
 residual velocity pattern is the duct's own `|1+e^{iθ}|/2` to three
 digits. Full design: `Docs/NSCBC-boundary-registers-design.md` (part 6/7).
 
 Two register footnotes. `./nscbc1d ndnr` is the outlet-side twin (gated):
 relaxing toward the register's EMA mean instead of the fixed far-field
-collapses the σ = 16 planar-pulse reflection 28.14% → 3.56% while keeping
-the anchor. And the register invariant is referenced to the *frozen
-ambient* ρc on purpose: `NSCBC1D_LOCAL_RC=1` re-runs t3 with the
+collapses the σ = 16 planar-pulse reflection 28.14% → 0.87% while keeping
+the anchor (PeleC's register, same form, in NSCBC-Acoustic: 30.10% → 0.90%).
+The register is PeleC's exactly — separate EMAs of `u_out` and `p`, never
+one EMA of `u + p/ρc`, which reads any impedance change as a wave (C17b).
+And the register invariant is referenced to the *frozen ambient* ρc on
+purpose: `NSCBC1D_LOCAL_RC=1` re-runs t3 with the
 instantaneous local impedance instead, degrading register+FF to
-I_in = 1.61 at relax_u = 2 — the mean p/(ρc) times the coherent impedance
+I_in = 1.55 at relax_u = 2 — the mean p/(ρc) times the coherent impedance
 oscillation aliases into R₋ at signal amplitude. Kept as a runnable
 forensic; PeleC's registers (part 6/7) carry the same reference as a
 slow-EMA'd `ema_rhoc` (`Exec/RegTests/NSCBC-Acoustic/README.md`, part 5/7,

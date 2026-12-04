@@ -1,4 +1,6 @@
+#include <utility>
 #include <limits>
+#include <string>
 #include <memory>
 
 #include <AMReX_FArrayBox.H>
@@ -9,6 +11,7 @@
 #include <AMReX_Loop.H>
 #ifdef AMREX_USE_EB
 #include <AMReX_EB2.H>
+#include <AMReX_FillPatchUtil.H>
 #endif
 
 #include "PeleC.H"
@@ -75,6 +78,162 @@ nscbc_diag()
   return *nscbc_diag_p;
 }
 
+// ---------------------------------------------------------------------------
+//  Boundary registers (Docs/NSCBC-boundary-registers-design.md).
+//
+//  Per-point state on the LEVEL-0 boundary-adjacent band of every domain
+//  face: the learned reference mean (an EMA of the outgoing acoustic
+//  invariant, tau = 3 t_a) and the ready-to-add composition terms derived
+//  from it once per advance.  The band of a
+//  face is a structured (SPACEDIM-1)-dimensional strip over the domain's
+//  tangential extent, so the whole store is one small flat device array
+//  indexed by face and flattened tangential index -- no MultiFab.  Each
+//  entry is updated by the one rank that owns its band cell, and the WHOLE
+//  store is then REPLICATED on every rank (one sum per characteristic face
+//  per advance; exactly one rank contributes each entry, so the sum is
+//  exact).  Replication is what the fill needs -- it reads band points
+//  other ranks own (the tangential rows beyond a periodic seam and the
+//  FAB's tangential ghost cells, and coarse-patch and corner-strip FABs are
+//  built away from the owner), and a zero there would silently make the
+//  boundary classical at that point and the answer decomposition-dependent
+//  -- and it is what keeps the EMA state when level-0 ownership changes
+//  (regrid, load balance, regrid_on_restart): the new owner already holds
+//  it.  The price is a store and a face-sized allreduce on every rank.
+//
+//  The fill reads the registers frozen (they change once per advance,
+//  outside every fill path), and the kernel in NSCBC.H never sees them at
+//  all: BCfill composes the effective Target -- u += u_minus at a
+//  registered inflow (NRI), p += dp_ac at a registered outflow (NDNR) --
+//  and hands the same pure function the same pure arguments.
+// ---------------------------------------------------------------------------
+namespace reg {
+// The registers are kept in double whatever amrex::Real is: an EMA of an
+// absolute pressure (~1e6) with weight ~CFL/(6N) stalls in single precision
+// once |p - ema_p| falls below ~100 ulp(p), freezing a bias into dp_ac.
+// Double also gives the checkpoint one layout for every build.
+using real_t = double;
+enum : int {
+  ema_u = 0, // EMA of the outward normal velocity u_out
+  ema_p,     // EMA of the pressure.  The outgoing invariant's departure
+             // from its mean, R_out - mean = (u_out - ema_u)
+             // + (p - ema_p) / rho_c_ref, is formed from these two
+             // deviations -- never from p / rho c itself, whose mean
+             // (~1e4 cm/s) turns ANY change of the impedance into a
+             // spurious wave: a flame leaving through an NDNR outlet
+             // halves rho c there, which read as a 14% pressure wave
+             // (NSCBC-FlameOutflow, nscbc-flameexit.inp).  For a fixed
+             // impedance this is the single-EMA invariant exactly.
+  u_minus,   // ready-to-add LAB-frame velocity correction (NRI inflow)
+  dp_ac,     // ready-to-add pressure correction (NDNR outflow)
+  trend_dS,  // EMA of |dS|/rho: the slow material-structure trend
+             // (phase C, advisory: kept and checkpointed, not yet read)
+  ema_rhoc,  // slowly-EMA'd reference impedance, scaling the two
+             // deviations.  (Forming R_out = u_out + p / rho c with the
+             // local impedance was the first instance of the aliasing
+             // above: a coherent 0.1% impedance oscillation times the
+             // mean p / rho c degraded I_in from 1.03 to 1.6, in the
+             // driver and identically in PeleC.)
+  init,      // 1 once this entry has been seeded
+  ncomp
+};
+} // namespace reg
+
+amrex::Gpu::DeviceVector<reg::real_t>* nscbc_reg_p = nullptr;
+amrex::Box nscbc_reg_dom; // the domain the store was sized for
+
+long
+nscbc_reg_total(const amrex::Box& dom)
+{
+  long total = 0;
+  for (int idir = 0; idir < AMREX_SPACEDIM; ++idir) {
+    long ext = 1;
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+      if (d != idir) {
+        ext *= dom.length(d);
+      }
+    }
+    total += 2 * ext; // lo and hi face
+  }
+  return total;
+}
+
+// Allocation happens ONLY where the domain is authoritative -- the update
+// and the restart, which pass the level-0 geometry's Domain().  Everything
+// else peeks: a null peek simply means "no update has run yet", and the
+// pre-update registers are all-zero classical behaviour anyway.
+amrex::Gpu::DeviceVector<reg::real_t>&
+nscbc_registers(const amrex::Box& dom)
+{
+  const long want = nscbc_reg_total(dom) * reg::ncomp;
+  if (nscbc_reg_p == nullptr) {
+    nscbc_reg_p = new amrex::Gpu::DeviceVector<reg::real_t>(want, 0.0);
+    amrex::ExecOnFinalize([]() {
+      delete nscbc_reg_p;
+      nscbc_reg_p = nullptr;
+    });
+  } else if (std::cmp_not_equal(nscbc_reg_p->size(), want)) {
+    nscbc_reg_p->clear();
+    nscbc_reg_p->resize(want, 0.0);
+  }
+  nscbc_reg_dom = dom;
+  return *nscbc_reg_p;
+}
+
+// The peek doubles as the level test: only the geometry the store was
+// sized for -- level 0, recorded at update/restart time -- gets a pointer.
+// (amrex::DefaultGeometry() proved unreliable for this comparison, which
+// is how both the zero-size allocation and a silently-classical fill
+// happened; matching the recorded domain is self-consistent.)
+const reg::real_t*
+nscbc_registers_peek(const amrex::Box& dom)
+{
+  return ((nscbc_reg_p != nullptr) && !nscbc_reg_p->empty() &&
+          (dom == nscbc_reg_dom))
+           ? nscbc_reg_p->data()
+           : nullptr;
+}
+
+// Offset of face (idir, side) into the flat register array, and the
+// flattened tangential index of a band cell.  Both host- and device-safe,
+// domain passed explicitly so the device never touches globals.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE long
+nscbc_reg_face_offset(const int idir, const int side, const amrex::Box& dom)
+{
+  long off = 0;
+  for (int fd = 0; fd < AMREX_SPACEDIM; ++fd) {
+    long ext = 1;
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+      if (d != fd) {
+        ext *= dom.length(d);
+      }
+    }
+    for (int s = 0; s < 2; ++s) {
+      if ((fd == idir) && (s == side)) {
+        return off;
+      }
+      off += ext;
+    }
+  }
+  return off; // unreachable
+}
+
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE long
+nscbc_reg_index(
+  const int idir,
+  const int side,
+  const amrex::IntVect& iv,
+  const amrex::Box& dom)
+{
+  long idx = nscbc_reg_face_offset(idir, side, dom);
+  long stride = 1;
+  for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+    if (d != idir) {
+      idx += (iv[d] - dom.smallEnd(d)) * stride;
+      stride *= dom.length(d);
+    }
+  }
+  return idx * reg::ncomp;
+}
 } // namespace
 
 struct PCHypFillExtDir
@@ -84,6 +243,11 @@ struct PCHypFillExtDir
   bool m_nscbc{false};
   amrex::GpuArray<pc_nscbc::Params, AMREX_SPACEDIM> m_nscbc_prm;
   amrex::Long* m_nscbc_diag{nullptr};
+  // Boundary registers: null when neither NRI nor NDNR is enabled; the
+  // mode bits say which composition applies (1 = NRI inflow, 2 = NDNR
+  // outflow).  Level-0 only -- see the register banner in this file.
+  const reg::real_t* m_nscbc_reg{nullptr};
+  int m_reg_mode{0};
   // TurbInflow fluctuations for the characteristic fill: a copy of the
   // layer-1 ghost velocities add_turb wrote, taken before the launch (the
   // fill overwrites those cells while other threads still need them).  One
@@ -104,6 +268,8 @@ struct PCHypFillExtDir
     const bool nscbc,
     const amrex::GpuArray<pc_nscbc::Params, AMREX_SPACEDIM>& nscbc_prm,
     amrex::Long* nscbc_diag,
+    const reg::real_t* nscbc_reg = nullptr,
+    const int reg_mode = 0,
     amrex::GpuArray<amrex::Array4<const amrex::Real>, 2 * AMREX_SPACEDIM> const&
       turb = {},
     const bool has_turb = false,
@@ -114,6 +280,8 @@ struct PCHypFillExtDir
       m_nscbc(nscbc),
       m_nscbc_prm(nscbc_prm),
       m_nscbc_diag(nscbc_diag),
+      m_nscbc_reg(nscbc_reg),
+      m_reg_mode(reg_mode),
       m_turb(turb),
       m_has_turb(has_turb),
       m_covered(covered)
@@ -330,6 +498,32 @@ struct PCHypFillExtDir
         x, s_N, idir, sgn, time, geom, *lprobparm, turb_fluc);
       if (tgt.type == pc_nscbc::Type::off) {
         continue; // this face is not characteristic here; try the next
+      }
+
+      // Boundary-register composition (level 0 only; the registers change
+      // once per advance and are read frozen here).  The kernel below sees
+      // only the composed Target -- it stays a pure function.  The register
+      // is indexed at the boundary point's in-domain image: across a
+      // periodic direction base is left in place, beyond the seam.  An
+      // outflow Target without a pressure is left without one, so the kernel
+      // still counts it (target_incomplete) instead of relaxing toward a
+      // near-vacuum dp_ac.
+      if (m_nscbc_reg != nullptr) {
+        const int side = (sgn > 0) ? 0 : 1;
+        amrex::IntVect base_in = base;
+        for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+          base_in[d] = wrap(d, base[d]);
+        }
+        const long ridx = nscbc_reg_index(idir, side, base_in, geom.Domain());
+        if ((tgt.type == pc_nscbc::Type::inflow) && ((m_reg_mode & 1) != 0)) {
+          tgt.u[idir] +=
+            static_cast<amrex::Real>(m_nscbc_reg[ridx + reg::u_minus]);
+        }
+        if (
+          (tgt.type == pc_nscbc::Type::outflow) && ((m_reg_mode & 2) != 0) &&
+          (tgt.p > 0.0)) {
+          tgt.p += static_cast<amrex::Real>(m_nscbc_reg[ridx + reg::dp_ac]);
+        }
       }
 
       // Covered cells deeper in the stencil shorten it (counted).
@@ -729,6 +923,18 @@ pc_bcfill_hyp(
     }
   }
 
+  // Boundary registers: the peek returns a pointer only for the geometry
+  // the store was sized for (level 0, recorded at update time), and only
+  // when a register consumer is enabled.
+  const reg::real_t* reg_ptr = nullptr;
+  int reg_mode = 0;
+  if (nscbc) {
+    reg_mode = PeleC::nscbc_register_mode();
+    if (reg_mode != 0) {
+      reg_ptr = nscbc_registers_peek(geom.Domain());
+    }
+  }
+
   // The characteristic fill reads the TurbInflow fluctuations from a copy
   // (see PCHypFillExtDir::m_turb): only the one-cell band add_turb wrote on
   // each ext_dir face, not the whole FAB.  Async arena: freed in stream
@@ -761,7 +967,7 @@ pc_bcfill_hyp(
   amrex::GpuBndryFuncFab<PCHypFillExtDir> hyp_bndry_func(
     PCHypFillExtDir{
       lprobparm, PeleC::turb_inflow.is_initialized(), nscbc, nscbc_prm, diag,
-      turb_arr, has_turb, covered});
+      reg_ptr, reg_mode, turb_arr, has_turb, covered});
   hyp_bndry_func(bx, data, dcomp, numcomp, geom, time, bcr, bcomp, scomp);
 }
 
@@ -797,8 +1003,39 @@ pc_nullfill(
 }
 
 void
+PeleC::nscbc_check_nesting() const
+{
+  const int pad = nscbc_border_pad();
+  if ((pad == 0) || (level < 2)) {
+    return;
+  }
+  // The advance fills Sborder through the FillPatcher, which aborts on
+  // levels above 1 unless the coarse data under the whole fill width lies
+  // inside the next-coarser level.  The pad widens that fill by one layer,
+  // so a blocking factor that suffices without transverse terms may not
+  // suffice with them: say so now, not in the middle of the first step.
+  const int ng = numGrow() + nGrowF + pad;
+  const amrex::StateDescriptor& desc = desc_lst[State_Type];
+  const amrex::IndexType ixt = amrex::IndexType::TheCellType();
+  if (!amrex::ProperlyNested(
+        crse_ratio, parent->blockingFactor(level), ng, ixt, desc.interp(0))) {
+    const amrex::IntVect bf =
+      amrex::AmrLevel::ProperBlockingFactor(*this, ng, ixt, desc, 0);
+    amrex::Abort(
+      "NSCBC: with pelec.bc_nscbc_beta < 1 the advance fills one extra ghost "
+      "layer (" +
+      std::to_string(ng) + " in all), and level " + std::to_string(level) +
+      " is then not properly nested in level " + std::to_string(level - 1) +
+      ".  Increase amr.blocking_factor to at least " +
+      std::to_string(bf.max()) +
+      ", reduce amr.max_level, or use bc_nscbc_beta = 1.");
+  }
+}
+
+void
 PeleC::nscbc_check_fine_faces() const
 {
+  nscbc_check_nesting();
   if (!bc_nscbc || level == 0) {
     return;
   }
@@ -848,7 +1085,13 @@ PeleC::nscbc_check_fine_faces() const
           "characteristic fill's stencil is level-local, so a refined patch "
           "on a characteristic face makes the boundary condition "
           "level-dependent. Keep refinement away from characteristic faces "
-          "(see Source/NSCBC.H). (This warning is printed once per face.)");
+          "(see Source/NSCBC.H)." +
+          ((bc_nscbc_nri || bc_nscbc_ndnr)
+             ? std::string(
+                 " The boundary registers (pelec.bc_nscbc_nri / _ndnr) act "
+                 "on level 0 only: this level fills the face without them.")
+             : std::string()) +
+          " (This warning is printed once per face.)");
       }
     }
   }
@@ -870,8 +1113,9 @@ PeleC::nscbc_check_fine_faces() const
 //  numGrow() rows beyond the seam, inside the domain in any other periodic
 //  direction (corners beyond two seams are the legacy fill's), and not over
 //  an EB-covered boundary cell (the legacy fill's too).  It REPORTS the
-//  worst mismatch, flags a nonzero one, and counts non-finite pairs rather
-//  than aborting (the legacy fill may legitimately produce them).
+//  worst mismatch, flags a nonzero one, and aborts on a non-finite pair:
+//  with those exclusions only a broken fill leaves one in cells the solver
+//  reads.
 //  With beta = 1 the fill is exactly periodic and the check does not run.
 //  Whether the solution is periodic is a question for a translation test
 //  (the same run with the seam moved), not for this check.  The report
@@ -1135,11 +1379,22 @@ PeleC::nscbc_check_periodic_wrap()
         amrex::ParallelDescriptor::ReduceLongSum(ncov);
 
         // Relative to each component's field scale (see h_scale above).
-        if ((npairs == 0) && (ncov + nbad > 0)) {
+        if (nbad > 0) {
+          // The covered-cell and two-seam exclusions remove every source
+          // the legacy fill has; a non-finite ghost left here is a broken
+          // fill in cells the solver reads.
+          amrex::Print() << nbad << " pairs hold a non-finite ghost.\n";
+          amrex::Abort(
+            "NSCBC periodic-seam check FAILED: " + std::to_string(nbad) +
+            " corner ghost pair(s) beside the periodic seam (characteristic "
+            "dir " +
+            std::to_string(idir) + ", periodic dir " + std::to_string(d) +
+            ") hold a non-finite value; check bcnormal / bcnormal_nscbc on "
+            "this face.");
+        } else if ((npairs == 0) && (ncov > 0)) {
           amrex::Print() << "NOT CHECKED: every pair near the seam lies over "
                             "an EB-covered boundary cell\n"
-                         << "    or holds a non-finite ghost (" << ncov
-                         << " covered, " << nbad << " non-finite).\n";
+                         << "    (" << ncov << " pairs).\n";
         } else if (npairs == 0) {
           amrex::Print()
             << "NOT CHECKED: no box holds a ghost cell and its image "
@@ -1164,14 +1419,312 @@ PeleC::nscbc_check_periodic_wrap()
               << "    are not conservative while they do not.)\n";
           }
         }
-        if ((nbad > 0) && (npairs > 0)) {
-          amrex::Print() << "    " << nbad
-                         << " pairs held a non-finite ghost and were not "
-                            "compared (check bcnormal on this face).\n";
-        }
       }
     }
   }
+}
+
+// The once-per-advance register update (design note, phase A/B/C).  Runs on
+// level 0 after the new-time state exists, on the faces the characteristic
+// treatment can reach (Hard/UserBC).  Each entry is advanced by the rank
+// owning its band cell, then the face's whole state is replicated by one
+// sum, so every rank holds -- and every fill reads -- the same values.
+void
+PeleC::nscbc_update_registers(const amrex::Real dt)
+{
+  if (
+    (level != 0) || !bc_nscbc || !(bc_nscbc_nri || bc_nscbc_ndnr) ||
+    (dt <= 0.0)) {
+    return;
+  }
+  // One-time announce: silent stateful machinery is unverifiable (the
+  // counters lesson) -- say once that the registers are live and for whom.
+  static bool announced = false;
+  if (!announced && amrex::ParallelDescriptor::IOProcessor()) {
+    announced = true;
+    amrex::Print() << "NSCBC boundary registers active (NRI=" << bc_nscbc_nri
+                   << ", NDNR=" << bc_nscbc_ndnr << ")\n";
+    if (bc_nscbc_nri && turb_inflow.is_initialized()) {
+      // The register takes the outgoing wave from u + p/(rho c) at the
+      // inlet, and a convected eddy's velocity looks like one to it: half
+      // of each eddy is fed back into the target.
+      amrex::Warning(
+        "NSCBC: pelec.bc_nscbc_nri = 1 with a TurbInflow inlet. NRI is for "
+        "injecting acoustic signals; it reads convected velocity "
+        "fluctuations as outgoing waves and amplifies them (measured: the "
+        "streamwise intensity of a 5% turbulent inflow by 1.4x). Turn it off "
+        "for a turbulent inlet.");
+    }
+  }
+  const amrex::Box dom = geom.Domain();
+  const amrex::MultiFab& S = get_new_data(State_Type);
+  reg::real_t* rp = nscbc_registers(dom).data();
+
+  for (int idir = 0; idir < AMREX_SPACEDIM; ++idir) {
+    const amrex::Real L_ref = geom.ProbHi(idir) - geom.ProbLo(idir);
+    for (int side = 0; side < 2; ++side) {
+      const int bct = (side == 0) ? phys_bc.lo(idir) : phys_bc.hi(idir);
+      if ((bct != PCPhysBCType::inflow) && (bct != PCPhysBCType::user_bc)) {
+        continue; // never read: the fill only reaches ext_dir faces
+      }
+      // This face's whole register state, written here by the owner of
+      // each band cell (zero elsewhere) and replicated by the sum below.
+      const long off = nscbc_reg_face_offset(idir, side, dom);
+      long npts = 1;
+      for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        if (d != idir) {
+          npts *= dom.length(d);
+        }
+      }
+      amrex::Gpu::DeviceVector<reg::real_t> cmp(reg::ncomp * npts, 0.0);
+      reg::real_t* cp = cmp.data();
+      amrex::Long* diag = nscbc_diag().data();
+
+      amrex::Box band = dom;
+      if (side == 0) {
+        band.setBig(idir, dom.smallEnd(idir));
+      } else {
+        band.setSmall(idir, dom.bigEnd(idir));
+      }
+      const int sgn = (side == 0) ? +1 : -1;
+      const auto n_sgn = static_cast<amrex::Real>(-sgn);
+      const int e_int = sgn; // step toward the interior along idir
+
+      for (amrex::MFIter mfi(S, false); mfi.isValid(); ++mfi) {
+        const amrex::Box b = mfi.validbox() & band;
+        if (!b.ok()) {
+          continue;
+        }
+        auto const& s = S.const_array(mfi);
+        auto const& vf = vfrac.const_array(mfi);
+        const amrex::Box sbox = mfi.validbox();
+        amrex::ParallelFor(
+          b, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+            amrex::ignore_unused(k); // 2-D: AMREX_D_DECL drops it
+            auto eos = pele::physics::PhysicsType::eos();
+            const amrex::IntVect iv(AMREX_D_DECL(i, j, k));
+            auto prims = [&](
+                           const amrex::IntVect& p_iv, amrex::Real& rho,
+                           amrex::Real& u_n, amrex::Real& p, amrex::Real& c) {
+              rho = s(p_iv, URHO);
+              if (!(rho > 0.0)) {
+                // Not a usable state (the caller's guard counts it).
+                u_n = p = c = std::numeric_limits<amrex::Real>::quiet_NaN();
+                return;
+              }
+              u_n = s(p_iv, UMX + idir) / rho;
+              const amrex::Real T = s(p_iv, UTEMP);
+              amrex::Real Y[NUM_SPECIES];
+              for (int n = 0; n < NUM_SPECIES; ++n) {
+                Y[n] = s(p_iv, UFS + n) / rho;
+              }
+              eos.RTY2P(rho, T, Y, p);
+              eos.RTY2Cs(rho, T, Y, c);
+            };
+            const long ridx = nscbc_reg_index(idir, side, iv, dom);
+            const long t = ridx / reg::ncomp - off;
+            // Hand this entry's state to the replication sum.
+            auto publish = [&]() {
+              for (int n = 0; n < reg::ncomp; ++n) {
+                cp[reg::ncomp * t + n] = rp[ridx + n];
+              }
+            };
+            if (!(vf(iv) > 0.0)) {
+              // EB-covered band cell: the fill never reads this entry (it
+              // owns no boundary point), so it is left as it is, uncounted.
+              publish();
+              return;
+            }
+            amrex::Real rho = 0.0, u_n = 0.0, p = 0.0, c = 0.0;
+            prims(iv, rho, u_n, p, c);
+            if (
+              !amrex::Math::isfinite(p) || !amrex::Math::isfinite(c) ||
+              !(c > 0.0) || !(rho > 0.0)) {
+              // Not a usable state: keep the register as it was, counted.
+              amrex::HostDevice::Atomic::Add(
+                &diag[pc_nscbc::Diag::register_frozen], amrex::Long(1));
+              publish();
+              return;
+            }
+            const amrex::Real rhoc = rho * c;
+            const reg::real_t rc_ref =
+              (rp[ridx + reg::init] == 0.0) ? rhoc : rp[ridx + reg::ema_rhoc];
+            const amrex::Real u_out = n_sgn * u_n;
+
+            const amrex::Real tau = 6.0 * L_ref / c; // 3 t_a = 6 L/c
+            const amrex::Real w = dt / (tau + dt);
+
+            // Phase C's advisory trend: the entropy-family slope at the
+            // band cell, frozen impedance, same limiter as the kernel.
+            amrex::Real dS_abs = 0.0;
+            {
+              amrex::IntVect iv1 = iv, iv2 = iv;
+              iv1[idir] += e_int;
+              iv2[idir] += 2 * e_int;
+              if (
+                sbox.contains(iv1) && sbox.contains(iv2) && (vf(iv1) > 0.0) &&
+                (vf(iv2) > 0.0)) {
+                const amrex::Real inv_c2 = 1.0 / (c * c);
+                amrex::Real r1, u1, p1, c1, r2, u2, p2, c2;
+                prims(iv1, r1, u1, p1, c1);
+                prims(iv2, r2, u2, p2, c2);
+                const amrex::Real S0 = rho - p * inv_c2;
+                const amrex::Real S1 = r1 - p1 * inv_c2;
+                const amrex::Real S2 = r2 - p2 * inv_c2;
+                const amrex::Real dS =
+                  std::abs(pc_nscbc::minmod(S0 - S1, S1 - S2)) / rho;
+                if (amrex::Math::isfinite(dS)) {
+                  dS_abs = dS;
+                }
+              }
+            }
+
+            if (rp[ridx + reg::init] == 0.0) {
+              rp[ridx + reg::ema_u] = u_out;
+              rp[ridx + reg::ema_p] = p;
+              rp[ridx + reg::trend_dS] = dS_abs;
+              rp[ridx + reg::ema_rhoc] = rhoc;
+              rp[ridx + reg::init] = 1.0;
+            } else {
+              rp[ridx + reg::ema_u] += w * (u_out - rp[ridx + reg::ema_u]);
+              rp[ridx + reg::ema_p] += w * (p - rp[ridx + reg::ema_p]);
+              rp[ridx + reg::trend_dS] +=
+                w * (dS_abs - rp[ridx + reg::trend_dS]);
+              rp[ridx + reg::ema_rhoc] += w * (rhoc - rp[ridx + reg::ema_rhoc]);
+            }
+            // The outgoing invariant's departure from its mean, from the
+            // two deviations (see reg::ema_p).
+            const reg::real_t dR_out = (u_out - rp[ridx + reg::ema_u]) +
+                                       (p - rp[ridx + reg::ema_p]) / rc_ref;
+            // NRI: none at a supersonic inflow point, where apply() packs
+            // the Target velocity straight into the ghost (no outgoing
+            // wave exists there to cancel; adding one feeds the boundary
+            // cell's own fluctuation back into a fully specified inflow).
+            rp[ridx + reg::u_minus] =
+              (u_out <= -c) ? 0.0 : n_sgn * 0.5 * dR_out;
+            // NDNR: the outgoing-wave pressure p'_+ = 1/2 rho c (R_out - mean),
+            // so the relaxation K (p - p_tgt - p'_+) ignores the waves leaving
+            // the domain but still acts, unlagged, on the mean and on the
+            // incoming wave.  Relaxing on the EMA of p itself instead is a
+            // lagged integral loop around the domain's pressure: it grew
+            // without bound in a vented duct (NSCBC-Acoustic, sigma >= 4).
+            rp[ridx + reg::dp_ac] = 0.5 * rc_ref * dR_out;
+            publish();
+          });
+      }
+
+      // Replicate: exactly one rank contributes each entry, so the sum is
+      // exact and every rank ends with the owner's values.
+      amrex::Gpu::synchronize();
+      std::vector<reg::real_t> h(cmp.size());
+      amrex::Gpu::copy(
+        amrex::Gpu::deviceToHost, cmp.begin(), cmp.end(), h.begin());
+      amrex::ParallelDescriptor::ReduceRealSum(
+        h.data(), static_cast<int>(h.size()));
+      amrex::Gpu::copy(
+        amrex::Gpu::hostToDevice, h.begin(), h.end(), cmp.begin());
+      amrex::ParallelFor(
+        reg::ncomp * npts, [=] AMREX_GPU_DEVICE(long e) noexcept {
+          rp[off * reg::ncomp + e] = cp[e];
+        });
+      amrex::Gpu::streamSynchronize(); // before cmp is freed
+    }
+  }
+}
+
+// Checkpoint the registers: the store is replicated, so the IOProcessor's
+// copy is the whole state.
+void
+PeleC::nscbc_registers_checkpoint(const std::string& dir)
+{
+  if (!bc_nscbc || !(bc_nscbc_nri || bc_nscbc_ndnr)) {
+    return;
+  }
+  if ((nscbc_reg_p == nullptr) || nscbc_reg_p->empty()) {
+    return; // no update has run yet; nothing to checkpoint
+  }
+  auto& regs = *nscbc_reg_p;
+  std::vector<reg::real_t> h(regs.size());
+  amrex::Gpu::copy(
+    amrex::Gpu::deviceToHost, regs.begin(), regs.end(), h.begin());
+  if (amrex::ParallelDescriptor::IOProcessor()) {
+    // Header: the element size (always sizeof(double), see reg::real_t; a
+    // file without it, or with another size, is not restored) and count.
+    std::ofstream f(dir + "/NSCBCRegisters", std::ios::binary);
+    const long esize = static_cast<long>(sizeof(reg::real_t));
+    const long n = static_cast<long>(h.size());
+    f.write(reinterpret_cast<const char*>(&esize), sizeof(esize));
+    f.write(reinterpret_cast<const char*>(&n), sizeof(n));
+    f.write(
+      reinterpret_cast<const char*>(h.data()),
+      static_cast<std::streamsize>(n * sizeof(reg::real_t)));
+    f.close();
+    if (!f) {
+      amrex::Abort(
+        "NSCBC: could not write the boundary registers to " + dir +
+        "/NSCBCRegisters");
+    }
+  }
+}
+
+// Restore the registers: read on the IOProcessor and broadcast.  The store
+// is replicated, so every rank takes the whole state, whatever the restart
+// decomposition.  A checkpoint without the file (pre-register, or registers
+// then disabled) restarts with cold registers, which re-seed on the first
+// advance; a file sized for a different domain is said so, and also
+// re-seeds.
+void
+PeleC::nscbc_registers_restart(const std::string& dir)
+{
+  if (!bc_nscbc || !(bc_nscbc_nri || bc_nscbc_ndnr) || (level != 0)) {
+    return;
+  }
+  auto& regs = nscbc_registers(geom.Domain());
+  std::vector<reg::real_t> h(regs.size(), 0.0);
+  // 1 = restored, 0 = no file, -1 = file for a different register size
+  int have = 0;
+  long n_file = 0;
+  if (amrex::ParallelDescriptor::IOProcessor()) {
+    std::ifstream f(dir + "/NSCBCRegisters", std::ios::binary);
+    if (f.good()) {
+      long esize = 0;
+      f.read(reinterpret_cast<char*>(&esize), sizeof(esize));
+      f.read(reinterpret_cast<char*>(&n_file), sizeof(n_file));
+      if (
+        f.good() && std::cmp_equal(esize, sizeof(reg::real_t)) &&
+        std::cmp_equal(n_file, h.size())) {
+        f.read(
+          reinterpret_cast<char*>(h.data()),
+          static_cast<std::streamsize>(n_file * sizeof(reg::real_t)));
+        have = f.good() ? 1 : -1;
+      } else {
+        have = -1;
+      }
+    }
+  }
+  amrex::ParallelDescriptor::Bcast(
+    &have, 1, amrex::ParallelDescriptor::IOProcessorNumber());
+  if (have != 1) {
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+      if (have == 0) {
+        amrex::Print() << "  NSCBC: no register file in the checkpoint; "
+                          "registers re-seed on the first advance.\n";
+      } else {
+        amrex::Warning(
+          "NSCBC: the checkpoint's register file holds " +
+          std::to_string(n_file) + " values, not the " +
+          std::to_string(h.size()) +
+          " this domain needs (or an older layout, or could not be read); the "
+          "boundary "
+          "registers re-seed on the first advance.");
+      }
+    }
+    return;
+  }
+  amrex::ParallelDescriptor::Bcast(
+    h.data(), static_cast<int>(h.size()),
+    amrex::ParallelDescriptor::IOProcessorNumber());
+  amrex::Gpu::copy(amrex::Gpu::hostToDevice, h.begin(), h.end(), regs.begin());
 }
 
 pc_nscbc::Params
@@ -1381,7 +1934,7 @@ PeleC::nscbc_report_diagnostics(const int step)
     h[pc_nscbc::Diag::eos_failure] + h[pc_nscbc::Diag::floored] +
     h[pc_nscbc::Diag::transverse_drop] + h[pc_nscbc::Diag::source_drop] +
     h[pc_nscbc::Diag::stencil_short] + h[pc_nscbc::Diag::target_incomplete] +
-    h[pc_nscbc::Diag::passive_unset];
+    h[pc_nscbc::Diag::passive_unset] + h[pc_nscbc::Diag::register_frozen];
   const amrex::Long structure = h[pc_nscbc::Diag::structure];
   if (
     amrex::ParallelDescriptor::IOProcessor() &&
@@ -1398,7 +1951,8 @@ PeleC::nscbc_report_diagnostics(const int step)
                    << ",  target incomplete "
                    << h[pc_nscbc::Diag::target_incomplete]
                    << ",  passives unset " << h[pc_nscbc::Diag::passive_unset]
-                   << "\n";
+                   << ",  register frozen "
+                   << h[pc_nscbc::Diag::register_frozen] << "\n";
     if (structure > 0) {
       // Advisory, not a fallback: a front is in the outflow boundary cells.
       // A flame there is what the flame closures exist for; a front without
@@ -1410,6 +1964,8 @@ PeleC::nscbc_report_diagnostics(const int step)
         << structure << " outflow boundary-cell fills since the last report.\n"
         << "         A front is on this outflow.";
       const bool eT = bc_nscbc_extrap_temperature;
+      // sigma at or above the "raise toward 16" advice already.
+      const bool high_sigma = (bc_nscbc_sigma >= 16.0);
       if (bc_nscbc_pin_farfield) {
         amrex::Print()
           << "  The outflow is pinned (pin_farfield = 1): bc_nscbc_sigma, "
@@ -1426,40 +1982,83 @@ PeleC::nscbc_report_diagnostics(const int step)
       } else if (flame_recipe) {
         amrex::Print()
           << "  The flame closures are on (extrap_temperature = 1, beta_s = "
-          << bc_nscbc_beta_s
-          << ").\n         If this front does not burn, turn "
-             "extrap_temperature off and raise\n"
-          << "         bc_nscbc_sigma toward 16 instead.\n";
+          << bc_nscbc_beta_s << ").\n";
+        if (high_sigma) {
+          amrex::Print()
+            << "         At sigma >= 16 beta_s < 1 overshoots for a flame "
+               "SITTING on the outflow\n"
+            << "         (keep beta_s = 1 then; beta_s = 0 is for a front "
+               "crossing it).  If it does not\n"
+            << "         burn, turn extrap_temperature off.\n";
+        } else {
+          amrex::Print() << "         If this front does not burn, turn "
+                            "extrap_temperature off and raise\n"
+                         << "         bc_nscbc_sigma toward 16 instead.\n";
+        }
       } else if (nscbc_reacting() && pc_nscbc::eos_has_reaction_rate) {
-        // Name only the closure(s) still missing.
+        // Name only the closure(s) still missing.  At sigma >= 16 the
+        // pressure error of a flame SITTING on the outflow is already
+        // small, and beta_s = 0 on top of it overshoots (do not stack
+        // both); beta_s = 0 there is for a front crossing the outflow.
         if (!eT && !(bc_nscbc_beta_s < 1.0)) {
-          amrex::Print()
-            << "  If it burns, set bc_nscbc_extrap_temperature = 1 and\n"
-            << "         bc_nscbc_beta_s = 0 before it crosses; if it does "
-               "not, raise bc_nscbc_sigma toward 16\n"
-            << "         instead (extrap_temperature alone over-vents an "
-               "inert front at low sigma).\n";
+          if (high_sigma) {
+            amrex::Print()
+              << "  If it burns, set bc_nscbc_extrap_temperature = 1, and "
+                 "bc_nscbc_beta_s = 0 only\n"
+              << "         if the front will cross the outflow (for a flame "
+                 "sitting on it, keep beta_s = 1\n"
+              << "         at this sigma).\n";
+          } else {
+            amrex::Print()
+              << "  If it burns, set bc_nscbc_extrap_temperature = 1 and\n"
+              << "         bc_nscbc_beta_s = 0 before it crosses; if it does "
+                 "not, raise bc_nscbc_sigma toward 16\n"
+              << "         instead (extrap_temperature alone over-vents an "
+                 "inert front at low sigma).\n";
+          }
         } else if (eT) {
-          amrex::Print()
-            << "  extrap_temperature is on.  If it burns, also set\n"
-            << "         bc_nscbc_beta_s = 0 before it crosses; if it does "
-               "not, turn extrap_temperature off\n"
-            << "         and raise bc_nscbc_sigma toward 16 (alone it "
-               "over-vents an inert front at low sigma).\n";
+          if (high_sigma) {
+            amrex::Print()
+              << "  extrap_temperature is on.  If it burns and will cross the "
+                 "outflow, also set\n"
+              << "         bc_nscbc_beta_s = 0; for a flame sitting on it keep "
+                 "beta_s = 1 at this sigma.\n"
+              << "         If it does not burn, turn extrap_temperature off.\n";
+          } else {
+            amrex::Print()
+              << "  extrap_temperature is on.  If it burns, also set\n"
+              << "         bc_nscbc_beta_s = 0 before it crosses; if it does "
+                 "not, turn extrap_temperature off\n"
+              << "         and raise bc_nscbc_sigma toward 16 (alone it "
+                 "over-vents an inert front at low sigma).\n";
+          }
         } else {
           amrex::Print()
             << "  beta_s = " << bc_nscbc_beta_s
             << " is on.  If it burns, also set\n"
-            << "         bc_nscbc_extrap_temperature = 1 before it crosses; "
-               "if it does not, raise\n"
-            << "         bc_nscbc_sigma toward 16 instead.\n";
+            << "         bc_nscbc_extrap_temperature = 1 before it crosses";
+          if (high_sigma) {
+            amrex::Print() << "; for a flame sitting on the outflow\n"
+                           << "         at sigma >= 16, beta_s = 1 is "
+                              "better.\n";
+          } else {
+            amrex::Print() << "; if it does not, raise\n"
+                           << "         bc_nscbc_sigma toward 16 instead.\n";
+          }
         }
       } else if (eT) {
-        amrex::Print()
-          << "  Without a reaction source, turn "
-             "bc_nscbc_extrap_temperature off and raise\n"
-          << "         bc_nscbc_sigma toward 16 (alone it over-vents an inert "
-             "front at low sigma).\n";
+        amrex::Print() << "  Without a reaction source, turn "
+                          "bc_nscbc_extrap_temperature off";
+        if (high_sigma) {
+          amrex::Print() << ".\n";
+        } else {
+          amrex::Print() << " and raise\n"
+                         << "         bc_nscbc_sigma toward 16 (alone it "
+                            "over-vents an inert front at low sigma).\n";
+        }
+      } else if (high_sigma) {
+        amrex::Print() << "  Without a reaction source, sigma = "
+                       << bc_nscbc_sigma << " already suits an inert front.\n";
       } else {
         amrex::Print() << "  Without a reaction source, raise bc_nscbc_sigma "
                           "toward 16 "
