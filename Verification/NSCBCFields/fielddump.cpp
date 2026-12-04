@@ -16,9 +16,12 @@
 //  Writes an ASCII header followed by the values, deliberately trivial to
 //  parse:
 //
+//    1-D:  # nx xlo dx time                      then nx values
 //    2-D:  # nx ny xlo ylo dx dy time            then nx*ny  values, j slowest
 //    3-D:  # nx ny nz xlo ylo zlo dx dy dz time  then nx*ny*nz values, k
 //    slowest
+//
+//  Under MPI the field is gathered onto the I/O rank, which alone writes.
 //
 //  The 2-D header is byte-for-byte what it always was, so every existing
 //  reader keeps working; a reader that wants to handle both can branch on the
@@ -30,6 +33,7 @@
 #include <AMReX_MultiFab.H>
 
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -71,59 +75,64 @@ main(int argc, char* argv[])
 
     const amrex::MultiFab mf = plotfile.get(lev, var);
 
-    const int nx = dom.length(0);
-    const int ny = (AMREX_SPACEDIM > 1) ? dom.length(1) : 1;
-    const int nz = (AMREX_SPACEDIM > 2) ? dom.length(2) : 1;
-    const size_t ntot = static_cast<size_t>(nx) * ny * nz;
-    std::vector<double> a(ntot, std::numeric_limits<double>::quiet_NaN());
+    // Gather the whole level onto one box owned by the I/O rank: each rank
+    // holds only its own boxes, and every rank writing the same file from
+    // its share gives a mostly-NaN or torn file.
+    const int ioproc = amrex::ParallelDescriptor::IOProcessorNumber();
+    const amrex::BoxArray ba_one(dom);
+    const amrex::DistributionMapping dm_one(amrex::Vector<int>{ioproc});
+    amrex::MultiFab one(ba_one, dm_one, 1, 0);
+    one.setVal(std::numeric_limits<double>::quiet_NaN());
+    one.ParallelCopy(mf, 0, 0, 1);
 
-    // Index of (i,j,k) in the flattened array, with the last dimension
-    // slowest.  Written once so the write loop below cannot disagree with it.
-    const auto idx = [=](const int i, const int j, const int k) {
-      return (static_cast<size_t>(k) * ny + j) * nx + i;
-    };
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+      const int nx = dom.length(0);
+      const int ny = (AMREX_SPACEDIM > 1) ? dom.length(1) : 1;
+      const int nz = (AMREX_SPACEDIM > 2) ? dom.length(2) : 1;
+      const auto& arr = one.const_array(0);
+      const amrex::IntVect d0 = dom.smallEnd();
 
-    for (amrex::MFIter mfi(mf); mfi.isValid(); ++mfi) {
-      const amrex::Box& bx = mfi.validbox();
-      const auto& arr = mf.const_array(mfi);
-      const auto lo = amrex::lbound(bx);
-      const auto hi = amrex::ubound(bx);
-      for (int k = lo.z; k <= hi.z; ++k) {
-        for (int j = lo.y; j <= hi.y; ++j) {
-          for (int i = lo.x; i <= hi.x; ++i) {
-            a[idx(
-              i - dom.smallEnd(0),
-              (AMREX_SPACEDIM > 1) ? j - dom.smallEnd(1) : 0,
-              (AMREX_SPACEDIM > 2) ? k - dom.smallEnd(2) : 0)] = arr(i, j, k);
+      FILE* f = std::fopen(out.c_str(), "w");
+      if (f == nullptr) {
+        amrex::Print() << "fielddump: cannot open '" << out
+                       << "' for writing\n";
+        rc = 1;
+      } else {
+#if AMREX_SPACEDIM == 3
+        std::fprintf(
+          f,
+          "# nx ny nz xlo ylo zlo dx dy dz time\n"
+          "%d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
+          nx, ny, nz, plo[0], plo[1], plo[2], dx[0], dx[1], dx[2],
+          plotfile.time());
+#elif AMREX_SPACEDIM == 2
+        std::fprintf(
+          f,
+          "# nx ny xlo ylo dx dy time\n%d %d %.17g %.17g %.17g %.17g %.17g\n",
+          nx, ny, plo[0], plo[1], dx[0], dx[1], plotfile.time());
+#else
+        std::fprintf(
+          f, "# nx xlo dx time\n%d %.17g %.17g %.17g\n", nx, plo[0], dx[0],
+          plotfile.time());
+#endif
+        // Last dimension slowest.
+        for (int k = 0; k < nz; ++k) {
+          for (int j = 0; j < ny; ++j) {
+            for (int i = 0; i < nx; ++i) {
+              amrex::IntVect iv(AMREX_D_DECL(i, j, k));
+              iv += d0;
+              std::fprintf(f, "%.17e ", arr(iv));
+            }
+            std::fprintf(f, "\n");
           }
         }
+        std::fclose(f);
+        amrex::Print() << "fielddump: wrote " << nx << " x " << ny << " x "
+                       << nz << " '" << var << "' at t = " << plotfile.time()
+                       << " to " << out << "\n";
       }
     }
-
-    FILE* f = std::fopen(out.c_str(), "w");
-#if AMREX_SPACEDIM == 3
-    std::fprintf(
-      f,
-      "# nx ny nz xlo ylo zlo dx dy dz time\n"
-      "%d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
-      nx, ny, nz, plo[0], plo[1], plo[2], dx[0], dx[1], dx[2], plotfile.time());
-#else
-    std::fprintf(
-      f, "# nx ny xlo ylo dx dy time\n%d %d %.17g %.17g %.17g %.17g %.17g\n",
-      nx, ny, plo[0], plo[1], dx[0], dx[1], plotfile.time());
-#endif
-    for (int k = 0; k < nz; ++k) {
-      for (int j = 0; j < ny; ++j) {
-        for (int i = 0; i < nx; ++i) {
-          std::fprintf(f, "%.17e ", a[idx(i, j, k)]);
-        }
-        std::fprintf(f, "\n");
-      }
-    }
-    std::fclose(f);
-    amrex::Print() << "fielddump: wrote " << nx << " x " << ny << " x " << nz
-                   << " '" << var << "' at t = " << plotfile.time() << " to "
-                   << out << "\n";
+    amrex::ParallelDescriptor::Bcast(&rc, 1, ioproc);
   }
   amrex::Finalize();
   return rc;

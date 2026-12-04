@@ -6,7 +6,8 @@ Reads the regular arrays written by fielddump -- 2-D or 3-D, detected from the
 header -- and reports:
 
   circularity  -- for the circular-pulse case, the spread in the radius of the
-                  outgoing wavefront over polar angle, restricted to the rays
+                  outgoing wavefront over polar angle, measured from the
+                  domain centre (where the pulse sits), restricted to the rays
                   along which the front is still inside the domain.  The exact
                   solution is a circle, so any spread is boundary error.  This
                   is the diagnostic used by Motheau et al. (2017): a good
@@ -14,7 +15,8 @@ header -- and reports:
                   circular as the wave crosses; a poor one flattens and buckles
                   them, worst at the corners where the wave arrives obliquely.
 
-  sphericity   -- the 3-D form, for Exec/RegTests/NSCBC-Acoustic with
+  sphericity   -- the 3-D form, for Exec/RegTests/NSCBC-Acoustic (part 5/7
+                  of the NSCBC PR series) with
                   prob.pulse_type = 1.  Same idea, but the rays are spread over
                   the sphere and the report is binned by CHI, the angle between
                   the ray and the nearest face normal: chi = 0 is a face centre,
@@ -184,10 +186,17 @@ def bilinear(x, y, a, xq, yq):
             (1 - tx) * ty * a[j0 + 1, i0] + tx * ty * a[j0 + 1, i0 + 1])
 
 
+def domain_centre(x, y):
+    """Centre of the (cell-centred) domain: where the pulse sits, as in
+    sphericity.  An origin-centred domain gives (0, 0)."""
+    return 0.5 * (x[0] + x[-1]), 0.5 * (y[0] + y[-1])
+
+
 def dist_to_boundary(theta, x, y):
-    """Distance from the origin to the domain boundary along each ray."""
-    xmax, ymax = x[-1], y[-1]
-    xmin, ymin = x[0], y[0]
+    """Distance from the domain centre to the domain boundary along each ray."""
+    xc, yc = domain_centre(x, y)
+    xmax, ymax = x[-1] - xc, y[-1] - yc
+    xmin, ymin = x[0] - xc, y[0] - yc
     ct, st = np.cos(theta), np.sin(theta)
     big = 1e30
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -201,11 +210,13 @@ def circularity(p_amb, c, files, ntheta=720):
     print("  Wavefront circularity -- radius of the outgoing front vs polar angle")
     print("  (exact solution is a circle; every deviation is boundary error)")
     print()
-    print("  %-16s %8s %8s %10s %10s %10s %10s" %
-          ("file", "t/tau", "rays", "r_mean", "spread%", "amp_sprd%", "peak|dp|"))
-    print("  " + "-" * 82)
+    print("  %-16s %10s %8s %10s %10s %10s %10s" %
+          ("file", "t [s]", "rays", "r_mean", "spread%", "amp_sprd%",
+           "mean|dp|"))
+    print("  " + "-" * 84)
     for fn in files:
         x, y, a, t = load(fn)
+        xc, yc = domain_centre(x, y)
         dp = a - p_amb
         r_th = c * t
         theta = np.linspace(0.0, 2 * np.pi, ntheta, endpoint=False)
@@ -213,7 +224,7 @@ def circularity(p_amb, c, files, ntheta=720):
         # Only rays whose front is still comfortably inside the domain.
         keep = r_th < 0.90 * dbnd
         if keep.sum() < 8 or r_th <= 0:
-            print("  %-16s %8.3f %8s" % (fn.split("/")[-1], t, "front gone"))
+            print("  %-16s %10.4e %8s" % (fn.split("/")[-1], t, "front gone"))
             continue
         th = theta[keep]
         # Scan each retained ray for the front.
@@ -224,20 +235,24 @@ def circularity(p_amb, c, files, ntheta=720):
         # grid spacing.
         rr = np.linspace(0.55 * r_th, 1.45 * r_th, 2400)
         R, TH = np.meshgrid(rr, th, indexing="ij")
-        vals = bilinear(x, y, dp, R * np.cos(TH), R * np.sin(TH))
+        vals = bilinear(x, y, dp, xc + R * np.cos(TH), yc + R * np.sin(TH))
         k = np.argmax(np.abs(vals), axis=0)
         r_peak = rr[k]
         amp = np.abs(vals[k, np.arange(len(th))])
         spread = (r_peak.max() - r_peak.min()) / r_peak.mean()
         amp_spread = (amp.max() - amp.min()) / amp.mean()
-        print("  %-16s %8.3f %8d %10.4f %10.3f %10.3f %10.4e" %
-              (fn.split("/")[-1], r_th / max(x[-1], 1e-30), keep.sum(),
+        print("  %-16s %10.4e %8d %10.4f %10.3f %10.3f %10.4e" %
+              (fn.split("/")[-1], t, keep.sum(),
                r_peak.mean(), 100 * spread, 100 * amp_spread, amp.mean()))
 
 
 def residual(p_amb, ref_file, files):
     _, a0, _ = load_nd(ref_file)
     inc = np.abs(a0 - p_amb).max()
+    if not inc > 0.0:
+        print(f"  {ref_file}: no disturbance in the reference (max |dp| = "
+              f"{inc}); nothing to normalise by")
+        return
     print()
     print("  Residual pressure disturbance, relative to the incident amplitude")
     print("  incident |dp|_max = %.5e dyn/cm^2" % inc)

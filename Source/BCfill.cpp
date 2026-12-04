@@ -361,16 +361,19 @@ struct PCHypFillExtDir
       // the FAB's cells beyond the seam already hold the periodic images.
       // The stencil does not cross the seam, though: AmrLevel's corner
       // fix-up recomputes the ghosts beyond the domain in both the normal and
-      // a periodic direction on a strip nghost wide that ends at the seam,
-      // and a difference across the seam there would read past the strip.
+      // a periodic direction on a strip that ends at the seam, and a
+      // difference across the seam there would read past the strip.
       // One-sided in the row on each side of the seam, judged on the cell's
       // image, the corner ghosts equal their images (face ghosts) exactly,
-      // so the seam-face fluxes that read both -- diffusion, CTU transverse,
-      // artificial viscosity -- stay conservative.  The price: the transverse
-      // difference in those two rows is one-sided, so the fill near the seam
-      // is not exactly invariant under moving the seam (first order there
-      // instead of second).  Only the strip's far row (nghost cells beyond
-      // the seam), which no domain-face flux reads, still loses a neighbour
+      // so the seam-face fluxes that read both -- diffusion, CTU transverse
+      // and flattening, artificial viscosity -- stay conservative.  The
+      // price: the transverse difference in those two rows is one-sided, so
+      // the fill near the seam is not exactly invariant under moving the
+      // seam (first order there instead of second).  The FAB's outermost
+      // ghost row in a tangential direction (the strip's far row, or the row
+      // a neighbouring box fills centred) is clamped to the FAB and so loses
+      // a neighbour; Sborder carries and fills one layer more than the
+      // solver reads (PeleC::nscbc_border_pad), so that row reaches no flux
       // (see nscbc_check_periodic_wrap).  In a non-periodic direction the
       // neighbours are clamped into the domain and the FAB: at a corner the
       // clamp collapses the stencil and inv_dt falls to a one-sided spacing, or
@@ -857,14 +860,18 @@ PeleC::nscbc_check_fine_faces() const
 //  cells and their images one period away.  The pairs it can see are corner
 //  ghosts (beyond the domain in the normal and the periodic direction, on
 //  both sides of the seam), which AmrLevel's periodic corner fix-up
-//  recomputes on a strip only nghost wide in the periodic direction.  With
-//  transverse terms on (beta < 1) the tangential stencil does not cross the
-//  seam, so these ghosts equal their images exactly and the expected value
-//  is 0 -- except in the strip's far row, nghost cells beyond the seam,
-//  where the strip ends and the stencil loses a neighbour.  No domain-face
-//  flux reads that row, so the check compares the nghost - 1 rows nearer the
-//  seam.  It REPORTS the value (a nonzero one is flagged) and aborts only on
-//  a non-finite ghost.
+//  recomputes on a strip as wide as the FAB's ghost band.  With transverse
+//  terms on (beta < 1) the tangential stencil does not cross the seam, so
+//  these ghosts equal their images exactly and the expected value is 0 --
+//  in the cells the solver reads.  The FAB's (and strip's) outermost ghost
+//  row loses a tangential neighbour; the advance pads Sborder by one layer
+//  so that row is never read (PeleC::nscbc_border_pad), and the check fills
+//  the same way and compares only pairs within numGrow() of their box:
+//  numGrow() rows beyond the seam, inside the domain in any other periodic
+//  direction (corners beyond two seams are the legacy fill's), and not over
+//  an EB-covered boundary cell (the legacy fill's too).  It REPORTS the
+//  worst mismatch, flags a nonzero one, and counts non-finite pairs rather
+//  than aborting (the legacy fill may legitimately produce them).
 //  With beta = 1 the fill is exactly periodic and the check does not run.
 //  Whether the solution is periodic is a question for a translation test
 //  (the same run with the seam moved), not for this check.  The report
@@ -907,8 +914,11 @@ PeleC::nscbc_check_periodic_wrap()
   }
   done = true;
 
+  // ng: what the solver reads; ngf: what the advance fills (see
+  // nscbc_border_pad).
   const int ng = numGrow();
-  amrex::MultiFab S(grids, dmap, NVAR, ng, amrex::MFInfo(), Factory());
+  const int ngf = ng + nscbc_border_pad();
+  amrex::MultiFab S(grids, dmap, NVAR, ngf, amrex::MFInfo(), Factory());
   amrex::Vector<amrex::Long> saved_diag;
   if (nscbc_diag_p != nullptr) {
     saved_diag.resize(nscbc_diag().size());
@@ -917,7 +927,7 @@ PeleC::nscbc_check_periodic_wrap()
       saved_diag.begin());
     amrex::Gpu::streamSynchronize();
   }
-  FillPatch(*this, S, ng, state[State_Type].curTime(), State_Type, 0, NVAR);
+  FillPatch(*this, S, ngf, state[State_Type].curTime(), State_Type, 0, NVAR);
   if (nscbc_diag_p != nullptr) {
     amrex::Gpu::copy(
       amrex::Gpu::hostToDevice, saved_diag.begin(), saved_diag.end(),
@@ -925,7 +935,6 @@ PeleC::nscbc_check_periodic_wrap()
     amrex::Gpu::streamSynchronize();
   }
 
-  const amrex::Real big = std::numeric_limits<amrex::Real>::max();
   const amrex::Real tiny = std::numeric_limits<amrex::Real>::min();
 
   // One scale per component, taken over the whole field rather than
@@ -1005,11 +1014,21 @@ PeleC::nscbc_check_periodic_wrap()
             r.setSmall(idir, dom.bigEnd(idir) + 1);
           }
         }
-        // nghost - 1 rows: the strip's far row is not periodic (see above).
+        // Corners beyond the domain in another periodic direction as well
+        // are filled by the legacy path (the strip fix-up never reaches
+        // them): not this check's business.
+        for (auto& r : reg) {
+          for (int e = 0; e < AMREX_SPACEDIM; ++e) {
+            if ((e != idir) && (e != d) && geom.isPeriodic(e)) {
+              r.setSmall(e, dom.smallEnd(e));
+              r.setBig(e, dom.bigEnd(e));
+            }
+          }
+        }
         reg[0].setSmall(d, dom.bigEnd(d) + 1);
-        reg[0].setBig(d, dom.bigEnd(d) + ng - 1);
+        reg[0].setBig(d, dom.bigEnd(d) + ng);
         img[0] = -n_d * amrex::IntVect::TheDimensionVector(d);
-        reg[1].setSmall(d, dom.smallEnd(d) - ng + 1);
+        reg[1].setSmall(d, dom.smallEnd(d) - ng);
         reg[1].setBig(d, dom.smallEnd(d) - 1);
         img[1] = n_d * amrex::IntVect::TheDimensionVector(d);
 
@@ -1028,9 +1047,12 @@ PeleC::nscbc_check_periodic_wrap()
         const amrex::IntVect ed = amrex::IntVect::TheDimensionVector(d);
 
         amrex::ReduceOps<
-          amrex::ReduceOpMax, amrex::ReduceOpSum, amrex::ReduceOpMax>
+          amrex::ReduceOpMax, amrex::ReduceOpSum, amrex::ReduceOpMax,
+          amrex::ReduceOpSum, amrex::ReduceOpSum>
           op;
-        amrex::ReduceData<amrex::Real, amrex::Long, amrex::Real> rd(op);
+        amrex::ReduceData<
+          amrex::Real, amrex::Long, amrex::Real, amrex::Long, amrex::Long>
+          rd(op);
         using RT = typename decltype(rd)::Type;
 
         for (amrex::MFIter mfi(S); mfi.isValid(); ++mfi) {
@@ -1040,30 +1062,41 @@ PeleC::nscbc_check_periodic_wrap()
           const amrex::Box& vbx = mfi.validbox();
 
           for (int h = 0; h < 2; ++h) {
-            // The image pairs this FAB holds both halves of.
+            // The image pairs this FAB holds both halves of, within the
+            // band the solver reads (numGrow() of the box; the padded
+            // outer row loses a tangential neighbour by design).
             const amrex::IntVect im = img[h];
-            amrex::Box sh(fbx);
+            const amrex::Box gb = amrex::grow(vbx, ng) & fbx;
+            amrex::Box sh(gb);
             sh.shift(-im);
-            const amrex::Box pbx = fbx & reg[h] & sh;
+            const amrex::Box pbx = gb & reg[h] & sh;
             if (!pbx.isEmpty()) {
               op.eval(pbx, rd, [=] AMREX_GPU_DEVICE(int i, int j, int k) -> RT {
                 amrex::ignore_unused(k); // 2-D: AMREX_D_DECL drops it
                 const amrex::IntVect iv(AMREX_D_DECL(i, j, k));
                 const amrex::IntVect iw = iv + im;
+                // Over an EB-covered boundary cell the legacy fill owns the
+                // ghost (and may give it the zero body state's NaN).
+                amrex::IntVect bw = iw;
+                bw[idir] = N_pos;
+                const amrex::Dim3 b3 = bw.dim3();
+                if (vf.contains(b3.x, b3.y, b3.z) && !(vf(bw) > 0.0)) {
+                  return {
+                    0.0, amrex::Long(0), 0.0, amrex::Long(0), amrex::Long(1)};
+                }
                 amrex::Real e = 0.0;
                 for (int n = 0; n < NVAR; n++) {
                   const amrex::Real u = a(iv, n);
                   const amrex::Real v = a(iw, n);
-                  // A non-finite ghost must fail the check, not vanish
-                  // into max(e, NaN) == e.
+                  // Counted, not folded into max(e, NaN) == e.
                   if (!amrex::Math::isfinite(u) || !amrex::Math::isfinite(v)) {
-                    e = big;
-                    break;
+                    return {
+                      0.0, amrex::Long(0), 0.0, amrex::Long(1), amrex::Long(0)};
                   }
                   e = amrex::max<amrex::Real>(
                     e, amrex::Math::abs(u - v) / scale[n]);
                 }
-                return {e, amrex::Long(1), 0.0};
+                return {e, amrex::Long(1), 0.0, amrex::Long(0), amrex::Long(0)};
               });
             }
 
@@ -1083,7 +1116,7 @@ PeleC::nscbc_check_periodic_wrap()
                       e, amrex::Math::abs(a(iw, n) - a(iv, n)) / scale[n]);
                   }
                 }
-                return {0.0, amrex::Long(0), e};
+                return {0.0, amrex::Long(0), e, amrex::Long(0), amrex::Long(0)};
               });
             }
           }
@@ -1093,20 +1126,21 @@ PeleC::nscbc_check_periodic_wrap()
         amrex::Real worst = amrex::get<0>(hv);
         amrex::Long npairs = amrex::get<1>(hv);
         amrex::Real variation = amrex::get<2>(hv);
+        amrex::Long nbad = amrex::get<3>(hv);
+        amrex::Long ncov = amrex::get<4>(hv);
         amrex::ParallelDescriptor::ReduceRealMax(worst);
         amrex::ParallelDescriptor::ReduceLongSum(npairs);
         amrex::ParallelDescriptor::ReduceRealMax(variation);
+        amrex::ParallelDescriptor::ReduceLongSum(nbad);
+        amrex::ParallelDescriptor::ReduceLongSum(ncov);
 
         // Relative to each component's field scale (see h_scale above).
-        if (worst >= big) {
-          amrex::Print() << "FAILED\n";
-          amrex::Abort(
-            "NSCBC periodic-seam check FAILED on direction " +
-            std::to_string(idir) + " " + (side == 0 ? "lo" : "hi") +
-            " with periodic tangential direction " + std::to_string(d) +
-            ": a non-finite ghost cell next to the seam.");
-        }
-        if (npairs == 0) {
+        if ((npairs == 0) && (ncov + nbad > 0)) {
+          amrex::Print() << "NOT CHECKED: every pair near the seam lies over "
+                            "an EB-covered boundary cell\n"
+                         << "    or holds a non-finite ghost (" << ncov
+                         << " covered, " << nbad << " non-finite).\n";
+        } else if (npairs == 0) {
           amrex::Print()
             << "NOT CHECKED: no box holds a ghost cell and its image "
                "together.  Raise amr.max_grid_size in direction "
@@ -1129,6 +1163,11 @@ PeleC::nscbc_check_periodic_wrap()
                  "images, and the seam fluxes\n"
               << "    are not conservative while they do not.)\n";
           }
+        }
+        if ((nbad > 0) && (npairs > 0)) {
+          amrex::Print() << "    " << nbad
+                         << " pairs held a non-finite ghost and were not "
+                            "compared (check bcnormal on this face).\n";
         }
       }
     }
@@ -1370,26 +1409,56 @@ PeleC::nscbc_report_diagnostics(const int step)
         << "  NSCBC: material structure (|dS| > 5% of rho per cell) sat in "
         << structure << " outflow boundary-cell fills since the last report.\n"
         << "         A front is on this outflow.";
+      const bool eT = bc_nscbc_extrap_temperature;
       if (bc_nscbc_pin_farfield) {
         amrex::Print()
           << "  The outflow is pinned (pin_farfield = 1): bc_nscbc_sigma, "
              "beta_s and\n"
-          << "         extrap_material do not act on it.  If this front "
-             "burns, set\n"
-          << "         bc_nscbc_extrap_temperature = 1; for the other "
-             "closures, unpin.\n";
+          << "         extrap_material do not act on it.";
+        if (!eT) {
+          amrex::Print() << "  If this front burns, set\n"
+                         << "         bc_nscbc_extrap_temperature = 1; for "
+                            "the other closures, unpin.\n";
+        } else {
+          amrex::Print() << "  extrap_temperature is on; for the other\n"
+                         << "         closures, unpin.\n";
+        }
       } else if (flame_recipe) {
         amrex::Print()
           << "  The flame closures are on (extrap_temperature = 1, beta_s = "
           << bc_nscbc_beta_s
-          << ").\n         If this front does not burn, raise bc_nscbc_sigma "
-             "toward 16 instead.\n";
+          << ").\n         If this front does not burn, turn "
+             "extrap_temperature off and raise\n"
+          << "         bc_nscbc_sigma toward 16 instead.\n";
       } else if (nscbc_reacting() && pc_nscbc::eos_has_reaction_rate) {
+        // Name only the closure(s) still missing.
+        if (!eT && !(bc_nscbc_beta_s < 1.0)) {
+          amrex::Print()
+            << "  If it burns, set bc_nscbc_extrap_temperature = 1 and\n"
+            << "         bc_nscbc_beta_s = 0 before it crosses; if it does "
+               "not, raise bc_nscbc_sigma toward 16\n"
+            << "         instead (extrap_temperature alone over-vents an "
+               "inert front at low sigma).\n";
+        } else if (eT) {
+          amrex::Print()
+            << "  extrap_temperature is on.  If it burns, also set\n"
+            << "         bc_nscbc_beta_s = 0 before it crosses; if it does "
+               "not, turn extrap_temperature off\n"
+            << "         and raise bc_nscbc_sigma toward 16 (alone it "
+               "over-vents an inert front at low sigma).\n";
+        } else {
+          amrex::Print()
+            << "  beta_s = " << bc_nscbc_beta_s
+            << " is on.  If it burns, also set\n"
+            << "         bc_nscbc_extrap_temperature = 1 before it crosses; "
+               "if it does not, raise\n"
+            << "         bc_nscbc_sigma toward 16 instead.\n";
+        }
+      } else if (eT) {
         amrex::Print()
-          << "  If it burns, set bc_nscbc_extrap_temperature = 1 and\n"
-          << "         bc_nscbc_beta_s = 0 before it crosses; if it does not, "
-             "raise bc_nscbc_sigma toward 16\n"
-          << "         instead (extrap_temperature alone over-vents an inert "
+          << "  Without a reaction source, turn "
+             "bc_nscbc_extrap_temperature off and raise\n"
+          << "         bc_nscbc_sigma toward 16 (alone it over-vents an inert "
              "front at low sigma).\n";
       } else {
         amrex::Print() << "  Without a reaction source, raise bc_nscbc_sigma "

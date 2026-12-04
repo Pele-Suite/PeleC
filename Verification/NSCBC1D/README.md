@@ -9,6 +9,14 @@ modes that are otherwise indistinguishable in a full PeleC run:
 It is cheap enough to sweep parameters, so it also produces the reference curves
 that the AMReX-side regression tests are checked against.
 
+This driver lands before the PeleC-side material it refers to. In the NSCBC PR
+series, the regression tests `Exec/RegTests/NSCBC-*` (Acoustic, COVO, Chamber,
+FlameOutflow, PMF) arrive in part 5/7, the boundary registers
+(`PeleC::nscbc_update_registers`, `Docs/NSCBC-boundary-registers-design.md`)
+in part 6/7, and "the design doc" (`Docs/NSCBC-design-and-literature-review.md`)
+in part 7/7. The driver's own register prototypes (C17, the duct modes) are
+self-contained and do not need them.
+
 ## Build and run
 
 ```sh
@@ -25,25 +33,26 @@ to exercise check C7, which is skipped otherwise:
 
 ```sh
 cmake -S . -B build_lidryer -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer
-cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 74/74 (air: 70/70)
+cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 73/73 (air: 69/69)
 ```
 
 Two further build axes, both run in CI (the `NSCBC-Driver` job):
 
 ```sh
-cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 73/73: pack_ghost's
+cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 72/72: pack_ghost's
 cmake --build build_adv && ./build_adv/nscbc1d              # passive-scalar path
 cmake -S . -B build_srk -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer -DPELE_EOS=SRK
-cmake --build build_srk && ./build_srk/nscbc1d              # 53/53 static checks
+cmake --build build_srk && ./build_srk/nscbc1d              # 51/51 static checks
 ```
 
 The SRK build is the EOS-portability claim made checkable: the kernel keeps
 to density-carrying EOS entry points precisely so it runs under a real gas.
-Under SRK the dynamic checks (C4/C5/C9b/C10/C11/C12) are skipped — they
+Under SRK the dynamic checks (C4/C5/C9b/C10/C11/C12/C14/C17) are skipped — they
 integrate the mini solver for thousands of steps, every one paying several
 Newton solves per cell, to re-verify algebra that is EOS-independent and
 already gated under Fuego — and two gates change meaning: C1's tolerance sits
-at the Newton round-trip floor (~1e-11) rather than machine epsilon, and C7
+at the Newton round-trip floor (3.5e-11 relative per variable, gated at 1e-9) rather
+than machine epsilon, and C7
 gates FD-vs-FD agreement instead of FD-vs-closed-form convergence, because
 under SRK the kernel path *is* the finite difference.
 
@@ -74,9 +83,9 @@ relationships rather than on hard-coded numbers.
 | **C6** | Supersonic, reversed-flow and covered-stencil fallbacks each return a finite physical state and increment their counter. A fully covered boundary cell is *declined*: `apply()` returns false, counts `body_state` and leaves the ghost untouched for the caller. Every incomplete Target is a counted substitution (`target_incomplete`) with the interior value standing in: an outflow without `p`, an inflow without `T` or with `Y` summing to zero, a supersonic inflow without `p`; with `p` a supersonic inflow is an exact full-state imposition. Under `backflow_material`, a firmly reversed outflow takes the reservoir T from a complete Target, and a missing T or Y is counted with the frozen value kept. In a passive-scalar build, unset passives on a supersonic inflow or a backflowing outflow count `passive_unset`, and set ones are imposed. (`stencil_short` is counted by PeleC's fill loop, not by `apply()`, so the driver cannot reach it.) | A silent fallback — i.e. a bug that will not be found in production; a declined cell written anyway; or a ghost quietly borrowing a value from a domain it should be causally upstream of |
 | **C7** | The closed-form reaction source `dp/dt|_react` matches a directional finite difference along the reaction path, converging as τ→0; chemistry conserves mass; a cold state gives zero | The thermodynamics of `reaction_dpdt()` is wrong. Skipped automatically when the mechanism has no reactions |
 | **C8** | On a flame-like temperature ramp the entropy closure's ghost overstates the face temperature gradient by 40%; `extrap_temperature` reproduces the ramp exactly and still returns a uniform state to round-off | The diffusion operator reads these ghosts, so this is the conductive heat flux leaving the domain being wrong |
-| **C9** | (a) Extrapolating `R₊` across a normal velocity gradient manufactures ghost pressure `½ρc·ℓ·δu`, exactly, and order 1 gives exactly zero. With `extrap_material`, on the mass-conserving form of the same ramp, the bias vanishes while the ghost keeps the full `du/dn`. (b) A heat band at the boundary produces a σ-suppressed offset that the order control shows is *not* the extrapolation — reported, not gated | The ghost-pressure bias mechanism, isolated. (b) failing to isolate it dynamically is why C10 and C11 exist |
+| **C9** | (a) Extrapolating `R₊` across a normal velocity gradient manufactures ghost pressure `½ρc·ℓ·δu`, exactly, and order 1 gives exactly zero. With `extrap_material`, on the mass-conserving form of the same ramp, the bias vanishes while the ghost keeps the full `du/dn`. (b) A heat band at the boundary produces a σ-suppressed offset (gated: the σ = 0.25 offset is more than twice the σ = 16 one) that the order control, reported, shows is *not* the extrapolation — order 1 leaves an offset as large or larger | The ghost-pressure bias mechanism, isolated. (b) failing to isolate it dynamically is why C10 and C11 exist |
 | **C10** | The source-free ramp: mass/momentum-consistent, no sustainer. Its own negative result — a source-free expansion cannot persist in a duct — plus a reported row showing `extrap_material` holds a *decaying* ramp alive at the face, which is its known cost | Nothing; the gated content moved to C11 |
-| **C11** | The sustained ramp: C10's structure plus the manufactured energy source `S_E = ṁ dH/dx` that makes it an exact steady solution straddling the outflow — a flame's mechanical structure minus the chemistry. An *oracle* ghost fill (exact continuation) holds it, so the architecture is sound; the entropy closure drifts 15707 dyn/cm² in 0.7 relaxation times and distorts the face `du/dn` to 175% of exact; `extrap_material` holds those to 3175 and 80%, and cuts the static face-flux error 3.3× | The material-slope continuation is broken, or the late-time columns are being read without their caveat: the frozen source cannot follow a structure the boundary lets slip, so late-time drift is the MMS's artefact, not the boundary's |
+| **C11** | The sustained ramp: C10's structure plus the manufactured energy source `S_E = ṁ dH/dx` that makes it an exact steady solution straddling the outflow — a flame's mechanical structure minus the chemistry. An *oracle* ghost fill (exact continuation) holds it, so the architecture is sound; the entropy closure drifts 22358 dyn/cm² in 0.7 relaxation times and lets the face `du/dn` fall to 78% of exact (348 vs 449); `extrap_material` holds those to 3175 and 98% (440), and cuts the static face-flux error 3.3× | The material-slope continuation is broken, or the late-time columns are being read without their caveat: the frozen source cannot follow a structure the boundary lets slip, so late-time drift is the MMS's artefact, not the boundary's |
 | **C12** | With real conduction in the mini solver and a hot flank in the outflow cells, against a shielded reference: the entropy closure leaks 887 dyn/cm² of boundary error, `extrap_temperature` holds it to 104 | The diffusive boundary physics lives in the ghost **T closure**, not in the wave model — an amplitude-side diffusion source term was built, verified exact on quadratic profiles, measured to double-count (104 → −911 here; +1200 → +1771 in PeleC), and removed |
 | **C13** | (a) The outflow closure is a *continuous* function of the interior normal velocity through `u_out = 0` — a swept flame-like stencil shows no outlier jump in ghost p, u or T at the crossing; (b) an over-pressured transient reversal still relaxes: ghost p toward target AND ghost `u_out` pushed outward; (c) a firm reversal does NOT extrapolate material content: with T falling toward the face, the ghost keeps the interior's own T | The reversal handling has drifted from either of its two proven properties. The 2026-08 NSCBC-Chamber production A/B (that case's README) caught both failure modes in sequence: a dedicated reversal branch that dropped `dR₊`, `S_p` and `T_in` and froze the ghost velocity put a 4.2e3 dyn/cm² step at `u_out = 0` (vs 1.2e-2 sweep variation, fails a/b) and fed a growing dither and a spurious 0.3 atm spike; unifying the closure *without* upwinding the material slopes (fails c, ghost T 341.5 vs 400 K) instead fed the cold runaway — extrapolated outward-cooling ghosts advected back in, 385 → 89 K in 42 µs, NaN. The shipped closure passes all three: unified acoustics, `w_mat`-upwinded material slopes |
 | **C14** | A duct held in steady INFLOW through an outflow face (lo face relaxes to a low-pressure sink, hi face is an outflow whose Target also carries the 300 K reservoir state; interior starts at 600 K): the frozen-material closure keeps the hi half at 597 K — the domain feeds on its own exhaust — while `backflow_material` flushes it to 299.5 K on the advective clock; a static probe confirms the Mach-[10⁻³,10⁻²] ramp is bit-inert at breathing amplitudes | Sustained recirculation is being fed recycled interior gas (the flag off is that, by design — but the FLUSH failing with the flag on means the reservoir ramp is broken), or the ramp has crept down into breathing amplitudes where the chamber's transient physics must stay frozen |
@@ -100,10 +109,10 @@ times / at t_end:
 
 | ghost closure | 0.7 τ | t_end | what it supplies |
 |---|---|---|---|
-| entropy | 25007 | 143274 | nothing beyond the algebra |
-| `extrap_temperature` | 26090 | 144414 | linear T |
-| **fit** (profile T only, ρ from EOS at kernel p) | 25268 | 116569 | fitted-profile T |
-| `extrap_material` | 3175 | 89132 | linear T *and* u |
+| entropy | 22358 | 83899 | nothing beyond the algebra |
+| `extrap_temperature` | 23025 | 83783 | linear T |
+| **fit** (profile T only, ρ from EOS at kernel p) | 23532 | 82335 | fitted-profile T |
+| `extrap_material` | 3175 | 64230 | linear T *and* u |
 | **fitU** (profile T and u; p stays relaxed) | **66.8** | **79.8** | fitted-profile structure |
 | fitUX (same, family end-state 15% wrong) | 73.8 | 86.9 | robustness probe |
 | oracle | −38.1 | −54.7 | the exact answer, placed exactly |
@@ -116,14 +125,14 @@ every closure that actually holds the front, and every gate, are unchanged
 to the digit; the late-time columns sit in the artifact region either way.)
 
 Three findings. **Material-only profile information buys nothing here** — fit
-= `extrap_temperature` = entropy to 0.3%, because this MMS is inviscid and its
+= `extrap_temperature` = entropy to within 5%, because this MMS is inviscid and its
 boundary error was never in the material content (C12 is where T-content
 pays). **The fitted profile supplying T and u recovers 97% of the
 `extrap_material` → oracle gap** — and, unlike `extrap_material`, it does not
-walk off with the frozen source at late time (79.8 vs 27210 at t_end): the
+walk off with the frozen source at late time (79.8 vs 64230 at t_end): the
 per-fill re-fit re-locks the structure to the family and cuts the mismatch
 feedback loop. **The fit is insensitive to a wrong family**: a 15% error in
-the assumed end state costs 9%, because the value-and-slope match absorbs the
+the assumed end state costs 10%, because the value-and-slope match absorbs the
 leading-order deformation — the stretch/curvature argument in miniature. The
 pressure never comes from the profile in any row; it stays the relaxation's.
 
@@ -143,8 +152,8 @@ dilatation computed from the measured local source. Measured, both horns:
 
 | | sustained front (C11), 0.7 τ / t_end | decaying ramp (C10), t_end |
 |---|---|---|
-| plain kernel | 15707 / 27129 | **+1477** |
-| `extrap_material` | 3175 / 27210 | −20406 |
+| plain kernel | 22358 / 83899 | **+1477** |
+| `extrap_material` | 3175 / 64230 | −20406 |
 | fitU, unbounded | **66.8 / 79.8** | −3499 |
 | **fitU + source bound** | **66.8 / 79.8** | **+1477** |
 | oracle | −38.1 / −54.7 | — |
@@ -160,7 +169,7 @@ diffusive term, and inherits their coverage and their gaps.)
 The shape axis is also measured: a second sustained-front block replaces the
 truth with a Richards curve (k = 3 — asymmetric, outside any tanh; the
 manufactured source and the oracle follow it automatically) while the fit
-still assumes tanh. At 0.7 τ / t_end: entropy 14632 / 86673, **fitU 54.9 /
+still assumes tanh. At 0.7 τ / t_end: entropy 14291 / 53500, **fitU 54.9 /
 71.7**, oracle −15.0 / −21.7 — the tanh fit through a non-tanh truth retains
 **100%** of the recovery, and the source bound stays inert. The reason is
 geometric: the ghosts extend 4 cells past the boundary while the front is ~20
@@ -312,7 +321,7 @@ and now in the kernel; the register's real job is the *learned reference
 mean* that lets the relaxation ignore the returning wave. Together they
 put I_in within ~10% of unity at every stiffness and frequency, and the
 residual velocity pattern is the duct's own `|1+e^{iθ}|/2` to three
-digits. Full design: `Docs/NSCBC-boundary-registers-design.md`.
+digits. Full design: `Docs/NSCBC-boundary-registers-design.md` (part 6/7).
 
 Two register footnotes. `./nscbc1d ndnr` is the outlet-side twin (gated):
 relaxing toward the register's EMA mean instead of the fixed far-field
@@ -322,8 +331,9 @@ ambient* ρc on purpose: `NSCBC1D_LOCAL_RC=1` re-runs t3 with the
 instantaneous local impedance instead, degrading register+FF to
 I_in = 1.61 at relax_u = 2 — the mean p/(ρc) times the coherent impedance
 oscillation aliases into R₋ at signal amplitude. Kept as a runnable
-forensic; PeleC carries the same reference as a slow-EMA'd `ema_rhoc`
-(`Exec/RegTests/NSCBC-Acoustic/README.md` for its half of both tables).
+forensic; PeleC's registers (part 6/7) carry the same reference as a
+slow-EMA'd `ema_rhoc` (`Exec/RegTests/NSCBC-Acoustic/README.md`, part 5/7,
+for its half of both tables).
 
 **t5 — standing-wave pattern (Daviller §7).** Same runs; P_RMS(x) at 17
 stations against the analytic envelope |sin(k_eff(L−x))|. Shape correlation

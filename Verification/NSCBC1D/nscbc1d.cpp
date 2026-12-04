@@ -18,6 +18,10 @@
 //  Solver: MUSCL-Hancock, minmod-limited primitive reconstruction, HLLC flux,
 //  SSP-RK2.  Deliberately simple -- it is the boundary condition under test,
 //  not the interior scheme.
+//
+//  References to Exec/RegTests/NSCBC-*, the boundary registers and "the design
+//  doc" point at later parts of the NSCBC PR series (5/7, 6/7 and 7/7
+//  respectively); see README.md.
 // ============================================================================
 
 #include <AMReX.H>
@@ -28,6 +32,7 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <limits>
 
 #include "NSCBC.H"
 
@@ -57,6 +62,9 @@ struct Prim
 {
   Real rho, u, p, T;
   Real Y[NUM_SPECIES];
+  // Passive advected scalars, per unit mass (UFA / rho), so the flux carries
+  // them upwinded like the species.
+  Real adv[NUM_ADV > 0 ? NUM_ADV : 1];
 };
 
 void
@@ -102,6 +110,9 @@ get_prim(const Real* s)
   for (int k = 0; k < NUM_SPECIES; k++) {
     q.Y[k] /= ysum;
   }
+  for (int k = 0; k < NUM_ADV; k++) {
+    q.adv[k] = s[UFA + k] / q.rho;
+  }
   eos.RTY2P(q.rho, q.T, q.Y, q.p);
   return q;
 }
@@ -113,6 +124,39 @@ sound_speed(const Prim& q)
   Real c = 0.0;
   eos.RTY2Cs(q.rho, q.T, q.Y, c);
   return c;
+}
+
+// A run that blows up must fail, not pass quietly.  std::max(acc, x) drops a
+// NaN x, so every reduction over solution values goes through nmax, which
+// latches it; max_wave_speed and stage() flag any non-finite state, and the
+// next check() or report() row then FAILS whatever its own test says.
+bool g_blowup = false;
+
+Real
+nmax(Real a, Real b)
+{
+  if (std::isnan(a) || std::isnan(b)) {
+    return std::numeric_limits<Real>::quiet_NaN();
+  }
+  return std::max(a, b);
+}
+
+// Largest |u| + c over cells [0, n), or NaN (and g_blowup set) if any state
+// is non-finite or the result is not a positive speed, so the caller's
+// dt > 0 guard ends the run instead of taking an infinite step.
+Real
+max_wave_speed(const Field& f, int n)
+{
+  Real cmax = 0.0;
+  for (int i = 0; i < n; i++) {
+    const Prim q = get_prim(f.at(i));
+    cmax = nmax(cmax, std::abs(q.u) + sound_speed(q));
+  }
+  if (!std::isfinite(cmax) || !(cmax > 0.0)) {
+    g_blowup = true;
+    return std::numeric_limits<Real>::quiet_NaN();
+  }
+  return cmax;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,6 +223,9 @@ hllc(const Prim& L, const Prim& R, Real* flx)
     for (int k = 0; k < NUM_SPECIES; k++) {
       F[UFS + k] = q.rho * q.Y[k] * q.u;
     }
+    for (int k = 0; k < NUM_ADV; k++) {
+      F[UFA + k] = q.rho * q.adv[k] * q.u;
+    }
   };
   auto star_state = [&](const Prim& q, Real s, Real* U) {
     Real e = 0.0;
@@ -196,9 +243,14 @@ hllc(const Prim& L, const Prim& R, Real* flx)
     for (int k = 0; k < NUM_SPECIES; k++) {
       U[UFS + k] = rs * q.Y[k];
     }
+    for (int k = 0; k < NUM_ADV; k++) {
+      U[UFA + k] = rs * q.adv[k];
+    }
   };
 
-  Real FL[NVAR], FR[NVAR], UL[NVAR], UR[NVAR], US[NVAR];
+  // Zeroed: slots no lambda writes (aux, lin) must carry no flux, not garbage.
+  Real FL[NVAR] = {}, FR[NVAR] = {}, UL[NVAR] = {}, UR[NVAR] = {},
+       US[NVAR] = {};
   cons_flux(L, FL);
   cons_flux(R, FR);
   auto cons_state = [&](const Prim& q, Real* U) {
@@ -213,6 +265,9 @@ hllc(const Prim& L, const Prim& R, Real* flx)
     U[UTEMP] = 0.0;
     for (int k = 0; k < NUM_SPECIES; k++) {
       U[UFS + k] = q.rho * q.Y[k];
+    }
+    for (int k = 0; k < NUM_ADV; k++) {
+      U[UFA + k] = q.rho * q.adv[k];
     }
   };
   cons_state(L, UL);
@@ -279,6 +334,9 @@ stage(const Field& in, Field& out, Real dx, Real dt)
       for (int k = 0; k < NUM_SPECIES; k++) {
         q.Y[k] /= ys;
       }
+      for (int k = 0; k < NUM_ADV; k++) {
+        q.adv[k] = s[UFA + k] / q.rho;
+      }
       const Real e = s[UEDEN] / q.rho - 0.5 * q.u * q.u;
       q.T = s[UTEMP] > 0.0 ? s[UTEMP] : 300.0;
       eos.REY2T(q.rho, e, q.Y, q.T);
@@ -320,6 +378,11 @@ stage(const Field& in, Field& out, Real dx, Real dt)
     eos.REY2T(rho, e, Y, T);
     s[UTEMP] = T;
     s[UEINT] = rho * e;
+    for (int v = 0; v < NVAR; v++) {
+      if (!std::isfinite(s[v])) {
+        g_blowup = true;
+      }
+    }
   }
 }
 
@@ -343,21 +406,32 @@ int n_pass = 0, n_fail = 0;
 void
 check(bool ok, const std::string& name, const std::string& detail)
 {
+  std::string d = detail;
+  if (g_blowup) {
+    ok = false;
+    d += "  [non-finite state in the run]";
+    g_blowup = false;
+  }
   if (ok) {
     n_pass++;
-    std::printf("  PASS  %-46s %s\n", name.c_str(), detail.c_str());
+    std::printf("  PASS  %-46s %s\n", name.c_str(), d.c_str());
   } else {
     n_fail++;
-    std::printf("  FAIL  %-46s %s\n", name.c_str(), detail.c_str());
+    std::printf("  FAIL  %-46s %s\n", name.c_str(), d.c_str());
   }
 }
 
 // A measurement worth recording that is not a pass/fail criterion: either the
 // prediction it would test cannot be isolated in the configuration available,
-// or the number is diagnostic rather than normative.
+// or the number is diagnostic rather than normative.  A run that went
+// non-finite still fails here.
 void
 report(const std::string& name, const std::string& detail)
 {
+  if (g_blowup) {
+    check(false, name, detail);
+    return;
+  }
   std::printf("  ....  %-46s %s\n", name.c_str(), detail.c_str());
 }
 
@@ -415,6 +489,13 @@ check_uniform()
   for (int k = 0; k < NUM_SPECIES; k++) {
     in.Y[k] = Y[k];
   }
+#if NUM_ADV > 0
+  // The passives set_state carries, so the inflow has nothing to count.
+  in.passives = true;
+  for (int k = 0; k < NUM_ADV; k++) {
+    in.adv[k] = 0.1 * static_cast<Real>(k + 1);
+  }
+#endif
 
   for (bool mat : {false, true}) {
     prm.extrap_material = mat;
@@ -423,21 +504,37 @@ check_uniform()
       prm.relax_u = sig;
       prm.relax_t = sig;
       Field g = f;
-      fill_bcs(g, in, out, prm, dx);
+      amrex::Long diag[pc_nscbc::Diag::count] = {0};
+      fill_bcs(g, in, out, prm, dx, diag);
+      amrex::Long fallbacks = 0;
+      for (int c = 0; c < pc_nscbc::Diag::count; c++) {
+        fallbacks += diag[c];
+      }
+      // Relative to each slot's own magnitude; a slot that is zero in the
+      // uniform state (transverse momentum, absent species) is measured on
+      // the scale of its family (momentum on rho u, the rest on rho), so the
+      // tolerance is relative everywhere.  nmax keeps a NaN ghost.
       Real worst = 0.0;
+      const Real* f0 = f.at(0);
       for (int layer = 1; layer <= NG; layer++) {
         for (int v = 0; v < NVAR; v++) {
-          const Real ref = std::max(std::abs(f.at(0)[v]), 1.0);
-          worst = std::max(worst, std::abs(g.at(-layer)[v] - f.at(0)[v]) / ref);
-          worst = std::max(
+          const Real fam =
+            ((v == UMY) || (v == UMZ)) ? std::abs(f0[UMX]) : std::abs(f0[URHO]);
+          const Real ref = (std::abs(f0[v]) > 0.0) ? std::abs(f0[v]) : fam;
+          worst = nmax(worst, std::abs(g.at(-layer)[v] - f0[v]) / ref);
+          worst = nmax(
             worst,
             std::abs(g.at(cs.n - 1 + layer)[v] - f.at(cs.n - 1)[v]) / ref);
         }
       }
+      if (fallbacks > 0) {
+        worst = std::numeric_limits<Real>::quiet_NaN();
+      }
       char buf[160];
       std::snprintf(
-        buf, sizeof(buf), "sigma=%.2f mat=%d  max rel ghost error = %.3e", sig,
-        static_cast<int>(mat), worst);
+        buf, sizeof(buf),
+        "sigma=%.2f mat=%d  max rel ghost error = %.3e, fallbacks %lld", sig,
+        static_cast<int>(mat), worst, static_cast<long long>(fallbacks));
 #ifdef USE_SRK_EOS
       // SRK's (rho,e,Y)->T and (rho,Y,p)->T are Newton solves; round-trip
       // convergence is ~1e-11, not machine epsilon.  The check's meaning --
@@ -621,7 +718,8 @@ check_species()
   check(resid < 1e-14, "UEDEN == UEINT + KE exactly", buf);
 }
 
-// The NDNR outlet register exactly as PeleC::nscbc_update_registers keeps
+// The NDNR outlet register as PeleC::nscbc_update_registers (added in part
+// 6/7 of the NSCBC series) keeps
 // it: seeded on the first update, updated once per step after the advance,
 // tau = 6 L / c, the outgoing invariant referenced to an EMA'd impedance,
 // and the composed correction the outgoing-wave pressure
@@ -723,14 +821,10 @@ reflection_coefficient(
   NdnrRegister ndnr_reg;
 
   while (t < t_end) {
-    Real cmax = 0.0;
-    for (int i = 0; i < cs.n; i++) {
-      const Prim q = get_prim(f.at(i));
-      cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-    }
+    const Real cmax = max_wave_speed(f, cs.n);
     Real dt = cs.cfl * dx / cmax;
     dt = std::min(dt, t_end - t);
-    if (dt <= 0.0) {
+    if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
       break;
     }
 
@@ -764,7 +858,7 @@ reflection_coefficient(
       }
       pbar /= cs.n;
       for (int i = 0; i < cs.n / 2; i++) {
-        peak_out = std::max(peak_out, std::abs(get_prim(f.at(i)).p - pbar));
+        peak_out = nmax(peak_out, std::abs(get_prim(f.at(i)).p - pbar));
       }
     }
   }
@@ -854,14 +948,10 @@ inflow_reflection(Real relax_u, int n)
   Real peak_in = amp * cs.p0, peak_out = 0.0;
 
   while (t < t_end) {
-    Real cmax = 0.0;
-    for (int i = 0; i < cs.n; i++) {
-      const Prim q = get_prim(f.at(i));
-      cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-    }
+    const Real cmax = max_wave_speed(f, cs.n);
     Real dt = cs.cfl * dx / cmax;
     dt = std::min(dt, t_end - t);
-    if (dt <= 0.0) {
+    if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
       break;
     }
     fill_bcs(f, in, out, prm, dx);
@@ -882,7 +972,7 @@ inflow_reflection(Real relax_u, int n)
       }
       pbar /= cs.n;
       for (int i = cs.n / 2; i < cs.n; i++) {
-        peak_out = std::max(peak_out, std::abs(get_prim(f.at(i)).p - pbar));
+        peak_out = nmax(peak_out, std::abs(get_prim(f.at(i)).p - pbar));
       }
     }
   }
@@ -1013,13 +1103,9 @@ check_relaxation_rate()
     const Real t_end = 3.0 * c2.L / c0;
     Real t = 0.0;
     while (t < t_end) {
-      Real cmax = 0.0;
-      for (int i = 0; i < n; i++) {
-        const Prim q = get_prim(f.at(i));
-        cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-      }
+      const Real cmax = max_wave_speed(f, n);
       Real dt = std::min(c2.cfl * dx / cmax, t_end - t);
-      if (dt <= 0.0) {
+      if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
         break;
       }
       fill_bcs(f, out2, out, prm, dx);
@@ -1490,9 +1576,9 @@ check_reversal_continuity()
       ju_cross = ju;
       jt_cross = jt;
     } else {
-      jp_other = std::max(jp_other, jp);
-      ju_other = std::max(ju_other, ju);
-      jt_other = std::max(jt_other, jt);
+      jp_other = nmax(jp_other, jp);
+      ju_other = nmax(ju_other, ju);
+      jt_other = nmax(jt_other, jt);
     }
   }
   char buf[220];
@@ -1607,14 +1693,10 @@ c14_run_flush(bool backflow, Real T_hot, Real T_res, Real dp_sink, Real t_end)
 
   Real t = 0.0;
   while (t < t_end) {
-    Real cmax = 0.0;
-    for (int i = 0; i < cs.n; i++) {
-      const Prim q = get_prim(f.at(i));
-      cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-    }
+    const Real cmax = max_wave_speed(f, cs.n);
     Real dt = cs.cfl * dx / cmax;
     dt = std::min(dt, t_end - t);
-    if (dt <= 0.0) {
+    if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
       break;
     }
     fill_bcs(f, sink, res, prm, dx);
@@ -1686,7 +1768,7 @@ check_sustained_recirculation()
     pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, res, prm, sg_on);
     Real dmax = 0.0;
     for (int v = 0; v < NVAR; v++) {
-      dmax = std::max(
+      dmax = nmax(
         dmax, std::abs(sg_on[v] - sg_off[v]) /
                 std::max(std::abs(sg_off[v]), 1.0e-30));
     }
@@ -1782,7 +1864,7 @@ check_diffusive_gradient()
   const Prim qg = get_prim(sg);
   Real dYmax = 0.0;
   for (int k = 0; k < NUM_SPECIES; k++) {
-    dYmax = std::max(dYmax, std::abs(qg.Y[k] - Y[k]));
+    dYmax = nmax(dYmax, std::abs(qg.Y[k] - Y[k]));
   }
   std::snprintf(buf, sizeof(buf), "max |dY| = %.3e", dYmax);
   check(dYmax < 1.0e-12, "uniform composition passes through unchanged", buf);
@@ -1817,7 +1899,7 @@ check_diffusive_gradient()
     pc_nscbc::apply(su, su, su, 3, dx, 0, -1, layer, tgt, prm, sgu);
     for (int v = 0; v < NVAR; v++) {
       const Real ref = std::abs(su[v]) > 1.0e-30 ? std::abs(su[v]) : 1.0;
-      worst = std::max(worst, std::abs(sgu[v] - su[v]) / ref);
+      worst = nmax(worst, std::abs(sgu[v] - su[v]) / ref);
     }
   }
   std::snprintf(buf, sizeof(buf), "max rel ghost error = %.3e", worst);
@@ -1850,10 +1932,12 @@ check_diffusive_gradient()
 //         against a matched-heat band in the interior as a control.  The
 //         difference is what the boundary added, it falls with sigma, and it
 //         has the same shape as the sigma sweep in
-//         Exec/RegTests/NSCBC-FlameOutflow.  But the order = 1 control shows it
-//         is dominated by the unmodelled energy source in the boundary cells
-//         rather than by the extrapolation bias of part (a).  Reported, not
-//         gated.
+//         Exec/RegTests/NSCBC-FlameOutflow (added later in this series).  But
+//         the order = 1 control shows it is dominated by the unmodelled energy
+//         source in the boundary cells rather than by the extrapolation bias
+//         of part (a).  Gated only on the sigma suppression (the offset at
+//         sigma = 0.25 more than twice that at 16); the order control is
+//         reported.  Skipped under SRK, with the other dynamic checks.
 void
 check_ghost_pressure_bias()
 {
@@ -1992,6 +2076,7 @@ check_ghost_pressure_bias()
     }
   }
 
+#ifndef USE_SRK_EOS
   // ---- (b) dynamic ------------------------------------------------------
   // A prescribed heat band sustains a velocity gradient.  Two placements at
   // matched total heat release:
@@ -2043,25 +2128,25 @@ check_ghost_pressure_bias()
     const Real t_end = 4.0 * cs.L / u_in;
     Real t = 0.0;
     while (t < t_end) {
-      Real cmax = 0.0;
-      for (int i = 0; i < n; i++) {
-        const Prim q = get_prim(f.at(i));
-        cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-      }
+      const Real cmax = max_wave_speed(f, n);
       Real dt = std::min(cs.cfl * dx / cmax, t_end - t);
-      if (dt <= 0.0) {
+      if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
         break;
       }
 
+      fill_bcs(f, off, out, prm, dx);
+      // Fixed inflow AFTER fill_bcs, whose 'off' branch copies cell 0
+      // into these ghosts.
       for (int layer = 1; layer <= NG; layer++) {
         set_state(f.at(-layer), rho0, u_in, cs.T0, Y);
       }
-      fill_bcs(f, off, out, prm, dx);
       stage(f, g, dx, dt);
+      fill_bcs(g, off, out, prm, dx);
+      // Fixed inflow AFTER fill_bcs, whose 'off' branch copies cell 0
+      // into these ghosts.
       for (int layer = 1; layer <= NG; layer++) {
         set_state(g.at(-layer), rho0, u_in, cs.T0, Y);
       }
-      fill_bcs(g, off, out, prm, dx);
       stage(g, h, dx, dt);
       for (int i = 0; i < n; i++) {
         for (int v = 0; v < NVAR; v++) {
@@ -2129,10 +2214,11 @@ check_ghost_pressure_bias()
   //
   // Statically (part a) order = 1 gives EXACTLY zero ghost-pressure bias.  If
   // the dynamic offset above were the extrapolation bias, dropping to first
-  // order would remove most of it.  It does not -- the two agree to ~2%.  So
-  // what the heat band actually measures is an unmodelled ENERGY SOURCE in the
-  // boundary cells, which is the beta_s situation, not the beta one, and at
-  // ~12% of ambient it swamps the extrapolation term entirely.
+  // order would remove most of it.  It does not: order 1 leaves an offset of
+  // the same order, and larger (about 1.3x for air, 1.1x for LiDryer at
+  // sigma = 1).  So what the heat band actually measures is an unmodelled
+  // ENERGY SOURCE in the boundary cells, which is the beta_s situation, not
+  // the beta one, and at ~10% of ambient it swamps the extrapolation term.
   //
   // A heat band cannot do better: there is no way to hold a velocity gradient
   // at the boundary with a local source without also putting that source in the
@@ -2145,9 +2231,14 @@ check_ghost_pressure_bias()
   const Real o1b = run_heated(1.0, Q, NN, 1.0, 1, d1b);
   std::snprintf(
     buf, sizeof(buf),
-    "order 2 %.1f vs order 1 %.1f -- agree, so this is NOT the extrapolation",
-    bias[1], o1b - o1i);
-  check(true, "  (reported) order control on the dynamic offset", buf);
+    "sigma 1: order 2 %.1f, order 1 %.1f (x%.2f) -- order 1 does not remove "
+    "it, so this is not the extrapolation",
+    bias[1], o1b - o1i,
+    (o1b - o1i) / (std::abs(bias[1]) > 1e-30 ? bias[1] : 1.0));
+  report("order control on the dynamic offset", buf);
+#else
+  std::printf("  C9(b) dynamic heat band: SKIPPED under SRK (see main)\n");
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -2380,29 +2471,29 @@ check_extrapolation_drives_solution()
     while (k < NS) {
       const Real t_next = t_end * static_cast<Real>(k) / (NS - 1);
       while (t < t_next) {
-        Real cmax = 0.0;
-        for (int i = 0; i < nc; i++) {
-          const Prim q = get_prim(f.at(i));
-          cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-        }
+        const Real cmax = max_wave_speed(f, nc);
         Real dt = std::min(cs.cfl * dx / cmax, t_next - t);
-        if (dt <= 0.0) {
+        if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
           break;
         }
         // Fixed inflow: this test is about the outflow only.
+        fill_bcs(f, off, out, prm, dx);
+        // Fixed inflow AFTER fill_bcs, whose 'off' branch copies cell 0
+        // into these ghosts.
         for (int layer = 1; layer <= NG; layer++) {
           set_state(f.at(-layer), rho0, u0, cs.T0, Y);
         }
-        fill_bcs(f, off, out, prm, dx);
         if (bmode >= 2) {
           fit_profile_ghosts(
             f, dx, u0, ratio, mdot, cs.p0, Y, true, (bmode == 3) ? 0.0 : -1.0);
         }
         stage(f, g, dx, dt);
+        fill_bcs(g, off, out, prm, dx);
+        // Fixed inflow AFTER fill_bcs, whose 'off' branch copies cell 0
+        // into these ghosts.
         for (int layer = 1; layer <= NG; layer++) {
           set_state(g.at(-layer), rho0, u0, cs.T0, Y);
         }
-        fill_bcs(g, off, out, prm, dx);
         if (bmode >= 2) {
           fit_profile_ghosts(
             g, dx, u0, ratio, mdot, cs.p0, Y, true, (bmode == 3) ? 0.0 : -1.0);
@@ -2700,19 +2791,17 @@ check_sustained_ramp()
       while (k < NS) {
         const Real t_next = t_end * static_cast<Real>(k) / (NS - 1);
         while (t < t_next) {
-          Real cmax = 0.0;
-          for (int i = 0; i < nc; i++) {
-            const Prim qq = get_prim(f.at(i));
-            cmax = std::max(cmax, std::abs(qq.u) + sound_speed(qq));
-          }
+          const Real cmax = max_wave_speed(f, nc);
           Real dt = std::min(cs.cfl * dx / cmax, t_next - t);
-          if (dt <= 0.0) {
+          if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
             break;
           }
+          fill_bcs(f, off, out, prm, dx);
+          // Fixed inflow AFTER fill_bcs, whose 'off' branch copies cell 0
+          // into these ghosts.
           for (int layer = 1; layer <= NG; layer++) {
             set_state(f.at(-layer), rho0, u0, cs.T0, Y);
           }
-          fill_bcs(f, off, out, prm, dx);
           if (mode == 2) {
             oracle_ghosts(f);
           } else if (mode >= 4) {
@@ -2722,10 +2811,12 @@ check_sustained_ramp()
           }
           stage(f, g, dx, dt);
           add_source(g, q, dt);
+          fill_bcs(g, off, out, prm, dx);
+          // Fixed inflow AFTER fill_bcs, whose 'off' branch copies cell 0
+          // into these ghosts.
           for (int layer = 1; layer <= NG; layer++) {
             set_state(g.at(-layer), rho0, u0, cs.T0, Y);
           }
-          fill_bcs(g, off, out, prm, dx);
           if (mode == 2) {
             oracle_ghosts(g);
           } else if (mode >= 4) {
@@ -2889,8 +2980,9 @@ check_sustained_ramp()
   // architecture.  What the late-time columns then measure is an artefact of
   // the MANUFACTURED source: q(x) is frozen in space, so once a closure's
   // early flux error has nudged the structure off its source the mismatch
-  // feeds itself and every non-oracle run walks to the same shifted
-  // equilibrium (~+27000 here, sigma-independent -- note sigma 1 vs 4).  A
+  // feeds itself and every non-oracle run walks off toward a shifted
+  // equilibrium (late-time errors of ~2.7e4 to ~8.4e4 here, against the
+  // oracle's ~-55).  A
   // real flame carries its source with its front and has no such mode, which
   // is why the gates below sit inside the boundary-equilibration window
   // (t_end/3 ~ 0.7 relaxation times), where the columns still measure the
@@ -3053,7 +3145,7 @@ check_reaction_source()
   Real wsum = 0.0, wmax = 0.0;
   for (int n = 0; n < NUM_SPECIES; n++) {
     wsum += wdot[n];
-    wmax = std::max(wmax, std::abs(wdot[n]));
+    wmax = nmax(wmax, std::abs(wdot[n]));
   }
   auto fd = [&](Real tau) {
     Real Yp[NUM_SPECIES], sum = 0.0;
@@ -3226,24 +3318,24 @@ check_diffusive_dynamics(const Real lam_cond)
     while (k < NS) {
       const Real t_next = t_end * static_cast<Real>(k) / (NS - 1);
       while (t < t_next) {
-        Real cmax = 0.0;
-        for (int i = 0; i < nc; i++) {
-          const Prim q = get_prim(f.at(i));
-          cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-        }
+        const Real cmax = max_wave_speed(f, nc);
         Real dt = std::min(cs.cfl * dxs / cmax, t_next - t);
-        if (dt <= 0.0) {
+        if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
           break;
         }
+        fill_bcs(f, off, out, prm, dxs);
+        // Fixed inflow AFTER fill_bcs, whose 'off' branch copies cell 0
+        // into these ghosts.
         for (int layer = 1; layer <= NG; layer++) {
           set_state(f.at(-layer), rho0, u0, cs.T0, Y);
         }
-        fill_bcs(f, off, out, prm, dxs);
         stage(f, g, dxs, dt);
+        fill_bcs(g, off, out, prm, dxs);
+        // Fixed inflow AFTER fill_bcs, whose 'off' branch copies cell 0
+        // into these ghosts.
         for (int layer = 1; layer <= NG; layer++) {
           set_state(g.at(-layer), rho0, u0, cs.T0, Y);
         }
-        fill_bcs(g, off, out, prm, dxs);
         stage(g, h, dxs, dt);
         for (int i = 0; i < nc; i++) {
           for (int v = 0; v < NVAR; v++) {
@@ -3409,14 +3501,10 @@ duct_forced(
 
   Real t = 0.0;
   while (t < t_end) {
-    Real cmax = 0.0;
-    for (int i = 0; i < cs.n; i++) {
-      const Prim q = get_prim(f.at(i));
-      cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-    }
+    const Real cmax = max_wave_speed(f, cs.n);
     Real dt = cs.cfl * dx / cmax;
     dt = std::min(dt, t_end - t);
-    if (dt <= 0.0) {
+    if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
       break;
     }
     // The register update: ONCE per step, outside the stages, from the
@@ -3536,14 +3624,10 @@ duct_step_tconv(Real relax_u, int n, Real du, Real t_end_ta)
   const Real t_end = t_end_ta * t_a;
   Real t = 0.0, t_last = 0.0;
   while (t < t_end) {
-    Real cmax = 0.0;
-    for (int i = 0; i < cs.n; i++) {
-      const Prim q = get_prim(f.at(i));
-      cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-    }
+    const Real cmax = max_wave_speed(f, cs.n);
     Real dt = cs.cfl * dx / cmax;
     dt = std::min(dt, t_end - t);
-    if (dt <= 0.0) {
+    if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
       break;
     }
     fill_bcs(f, in, off, prm, dx);
@@ -3693,7 +3777,7 @@ run_t3_t5(bool profiles, int n, Real relax_cli)
         for (int j = 0; j < 3; j++) {
           const DuctForcedResult rn = duct_forced(kv[m2], fr[j], n, 6, 4, md);
           imin = std::min(imin, rn.I_in);
-          imax = std::max(imax, rn.I_in);
+          imax = nmax(imax, rn.I_in);
           std::snprintf(
             buf, sizeof(buf),
             "relax_u %.2f, f/f0 %.2f: I_in = %.3f  (I_u = %.3f)", kv[m2],
@@ -3748,7 +3832,7 @@ run_t3_t5(bool profiles, int n, Real relax_cli)
         num += a * m;
         mag_m += m * m;
         mag_a += a * a;
-        pk = std::max(pk, m);
+        pk = nmax(pk, m);
         std::printf(" %6.2f", a);
       }
       const Real corr = num / std::max(std::sqrt(mag_m * mag_a), 1.0e-300);
@@ -3863,9 +3947,9 @@ check_inflow_reversal()
       ju_c = ju;
       jt_c = jt;
     } else {
-      jp_o = std::max(jp_o, jp);
-      ju_o = std::max(ju_o, ju);
-      jt_o = std::max(jt_o, jt);
+      jp_o = nmax(jp_o, jp);
+      ju_o = nmax(ju_o, ju);
+      jt_o = nmax(jt_o, jt);
     }
   }
   char buf[240];
@@ -3940,7 +4024,7 @@ check_inflow_passives()
   pc_nscbc::apply(sN, sN, sN, 3, dx, 0, +1, 1, in, prm, sg, diag2);
   Real err = 0.0;
   for (int k = 0; k < NUM_ADV; k++) {
-    err = std::max(err, std::abs(sg[UFA + k] / sg[URHO] - in.adv[k]));
+    err = nmax(err, std::abs(sg[UFA + k] / sg[URHO] - in.adv[k]));
   }
   char buf[220];
   std::snprintf(
@@ -4001,13 +4085,9 @@ vented_duct_late_dev(Real sigma, bool ndnr, int n, Real t_end_Lc)
   Real t = 0.0, late = 0.0;
   const Real t_end = t_end_Lc * Lc;
   while (t < t_end) {
-    Real cmax = 0.0;
-    for (int i = 0; i < cs.n; i++) {
-      const Prim q = get_prim(f.at(i));
-      cmax = std::max(cmax, std::abs(q.u) + sound_speed(q));
-    }
+    const Real cmax = max_wave_speed(f, cs.n);
     const Real dt = std::min(cs.cfl * dx / cmax, t_end - t);
-    if (dt <= 0.0) {
+    if (!(dt > 0.0)) { // NaN too: a non-finite state ends the run
       break;
     }
     pc_nscbc::Target out_eff = out;
@@ -4034,7 +4114,7 @@ vented_duct_late_dev(Real sigma, bool ndnr, int n, Real t_end_Lc)
       for (int i = 0; i < cs.n; i++) {
         pm += get_prim(f.at(i)).p;
       }
-      late = std::max(late, std::abs(pm / cs.n - cs.p0) / (eps * cs.p0));
+      late = nmax(late, std::abs(pm / cs.n - cs.p0) / (eps * cs.p0));
     }
   }
   return late;
@@ -4115,7 +4195,7 @@ main(int argc, char* argv[])
     std::printf("\nC5  relaxation rate is a rate\n");
     check_relaxation_rate();
 #else
-    // The dynamic checks (C4, C5, C9b, C10, C11, C12) integrate the mini
+    // The dynamic checks (C4, C5, C9b, C10-C12, C14, C17) integrate the mini
     // solver for thousands of steps; under SRK every step pays several
     // Newton solves per cell and the full suite runs for the better part of
     // an hour to re-verify algebra that is EOS-independent and already
@@ -4136,8 +4216,8 @@ main(int argc, char* argv[])
     check_sustained_recirculation();
 #else
     std::printf(
-      "\nC14 sustained recirculation: dynamic halves SKIPPED under SRK "
-      "(EOS-independent; gated under Fuego)\n");
+      "\nC14 sustained recirculation: SKIPPED under SRK, static ramp probe "
+      "included (EOS-independent; gated under Fuego)\n");
 #endif
     std::printf("\nC15 reversal at an inflow: continuity and relaxation\n");
     check_inflow_reversal();
@@ -4148,6 +4228,10 @@ main(int argc, char* argv[])
 #ifndef USE_SRK_EOS
     std::printf("\nC17 NDNR over many register time constants\n");
     check_ndnr_long_time();
+#else
+    std::printf(
+      "\nC17 NDNR long-time check: SKIPPED under SRK (dynamic; "
+      "EOS-independent, gated under Fuego)\n");
 #endif
     std::printf("\nC7  reaction source term\n");
     check_reaction_source();

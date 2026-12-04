@@ -92,8 +92,11 @@ PeleC::do_mol_advance(
 #ifdef PELE_USE_SPRAY
   const int spray_state_ghosts = sprayStateGhosts(amr_ncycle);
   nGrow_FP_border = amrex::max<int>(nGrow_FP_border, spray_state_ghosts);
-  AMREX_ASSERT(Sborder.nGrow() >= nGrow_FP_border);
 #endif
+  // Fill the padded layer too: the solver's outermost read layer differences
+  // against it (see nscbc_border_pad).
+  nGrow_FP_border += nscbc_border_pad();
+  AMREX_ASSERT(Sborder.nGrow() >= nGrow_FP_border);
 
   FillPatcherFill(Sborder, 0, NVAR, nGrow_FP_border, time, State_Type, 0);
   amrex::Real reflux_factor = 0.5;
@@ -267,9 +270,14 @@ PeleC::do_sdc_iteration(
     const int spray_state_ghosts = sprayStateGhosts(amr_ncycle);
     fill_Sborder = true;
     nGrow_FP_border = amrex::max<int>(nGrow_FP_border, spray_state_ghosts);
-    AMREX_ASSERT(Sborder.nGrow() >= nGrow_FP_border);
   }
 #endif
+  // Fill the padded layer too: the solver's outermost read layer differences
+  // against it (see nscbc_border_pad).
+  if (fill_Sborder) {
+    nGrow_FP_border += nscbc_border_pad();
+    AMREX_ASSERT(Sborder.nGrow() >= nGrow_FP_border);
+  }
 
   if (fill_Sborder) {
     FillPatcherFill(Sborder, 0, NVAR, nGrow_FP_border, time, State_Type, 0);
@@ -321,14 +329,16 @@ PeleC::do_sdc_iteration(
   // Now update t_new sources (diffusion separate because it requires a fill
   // patch)
   if (do_diffuse || do_spray_particles) {
-    int nGrowDiff = numGrow();
+    int nGrowDiff = numGrow() + nscbc_border_pad();
     if (do_spray_particles && level > 0) {
       nGrowDiff = amrex::max<int>(nGrowDiff, nGrow_FP_border);
     }
     // With transverse terms the characteristic fill reads tangential
-    // neighbours of the outermost requested ghost layer.  On a fine level
+    // neighbours one layer beyond each ghost.  On a fine level
     // FillPatcherFill refreshes only the requested layers, so a narrower
-    // fill than the t^n one would read t^n data there: fill as wide.
+    // fill than the t^n one would read t^n data there: fill as wide.  Any
+    // layer of Sborder beyond nGrow_FP_border is past the padded one, so
+    // nothing the solver reads differences against it.
     if (bc_nscbc && (bc_nscbc_beta < 1.0) && (level > 0) && fill_Sborder) {
       nGrowDiff = amrex::max<int>(nGrowDiff, nGrow_FP_border);
     }
