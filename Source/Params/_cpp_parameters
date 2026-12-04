@@ -125,6 +125,9 @@ bc_nscbc_relax_t            Real          0.2
 # fluxes stay conservative.  A box's outermost ghost row loses a tangential
 # neighbour, so with beta < 1 the advance carries and fills one ghost layer
 # more than the solver reads (at seams and interior box boundaries alike).
+# That wider fill must nest: on levels >= 2 it can need a larger
+# amr.blocking_factor (e.g. 16 for EB + MOL at ref_ratio 2, or at ref_ratio
+# 4), and PeleC aborts at startup naming the value needed.
 # The startup periodic-seam check (run only for beta < 1) reports the corner
 # mismatch, expected 0.
 bc_nscbc_beta               Real          1.0
