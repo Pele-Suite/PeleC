@@ -152,7 +152,7 @@ alike (the LES models pad their own fills the same way). On levels 2 and above t
 ``amr.blocking_factor`` (for example 16 with EB and MOL at refinement ratio 2); PeleC checks this at startup and
 aborts naming the value needed. The cost is that the transverse difference is first order in the two
 seam rows, so the fill there is not exactly invariant under moving the seam. The periodic-seam check printed at
-startup (only when :math:`\beta < 1`) reports the corner mismatch, expected 0, skips EB-covered boundary cells, and counts non-finite ghosts rather than aborting.
+startup (only when :math:`\beta < 1`) reports the corner mismatch, expected 0, skips EB-covered boundary cells, and aborts on a non-finite ghost.
 
 The reaction source term
 """"""""""""""""""""""""
@@ -451,7 +451,8 @@ the domain length normal to the face), and the relaxation then ignores the wave 
 * ``bc_nscbc_nri = 1`` (inlets): the velocity relaxation ignores the outgoing wave's velocity, so an inlet
   stops reflecting the domain's acoustics back at it. Pair it with ``t.dudt`` for forced inlets. It is for
   acoustic signals only: with TurbInflow it takes convected eddies for outgoing waves and amplifies the
-  turbulence (1.4× on the streamwise intensity of a 5% inlet).
+  turbulence (1.4× on the streamwise intensity of a 5% inlet). It adds nothing at a supersonic inflow
+  point, where the inflow is fully specified.
 * ``bc_nscbc_ndnr = 1`` (outlets): the pressure relaxation ignores the outgoing wave's pressure. A strong
   anchor then no longer reflects: at :math:`\sigma = 16` the planar-pulse reflection falls from 30% to 0.9%,
   and at :math:`\sigma = 0.25` from 0.75% to 0.06%, while the mean still settles on the target. The register
@@ -464,8 +465,10 @@ fine-face warning says so; keep refinement off characteristic faces anyway). The
 whole store is replicated on every rank, so every fill reads the same registers whatever the decomposition
 (measured bit-identical n1 vs n4 and n6, and across a restart on a different rank count). The price is a store of
 the whole boundary skin on every rank and one face-sized reduction per advance, which is small at present scales
-but does not scale without limit (see ``Docs/NSCBC-boundary-registers-design.md``). A band point whose state is
-unusable keeps its register, counted (``register frozen``). Their reference means need a few register time
+but does not scale without limit (see ``Docs/NSCBC-boundary-registers-design.md``). The registers update once
+per coarse step, after the finer levels have averaged down, and are kept in double precision in every
+build (the checkpoint records this; a register file of another layout re-seeds). A band point whose state is
+unusable keeps its register, counted (``register frozen``); EB-covered band points are skipped. Their reference means need a few register time
 constants to form, so judge a register-enabled run over many acoustic transits, not one.
 
 Providing a target

@@ -32,7 +32,7 @@ amrex's corner protocol recomputes on its strip equal their images exactly:
 check compares the corner pairs the solver reads (the advance pads its ghost
 band by one layer so the strip's far row, which loses a tangential
 neighbour, reaches no flux), skips EB-covered boundary cells, flags a nonzero
-mismatch, and counts non-finite ghosts rather than aborting. `prob.H` wraps the vortex
+mismatch, and aborts on a non-finite ghost. `prob.H` wraps the vortex
 across the periodic y, so the initial condition is periodic and the variation
 the check sees is the vortex's, not a jump at the seam. A zero variation means the measurement says nothing, which is what
 `nscbc-covo.inp` and `nscbc-acoustic.inp` give: their states are uniform along
@@ -204,7 +204,7 @@ in the vortex table refers to.
 
 ```sh
 cd Exec/RegTests/NSCBC-COVO
-EXE=./PeleC2d.llvm.ex          # or whatever your build produced
+EXE=$PWD/PeleC2d.llvm.ex       # absolute: the runs below cd into subdirectories
 
 mkdir b05 && (cd b05 && $EXE ../nscbc-covo.inp pelec.bc_nscbc_beta=0.5)
 mkdir b10 && (cd b10 && $EXE ../nscbc-covo.inp pelec.bc_nscbc_beta=1.0)
@@ -215,9 +215,11 @@ That trio already gives the headline comparison — 0.0176 / 0.0468 / 0.0652 —
 without needing any reference:
 
 ```sh
-F=../../Verification/NSCBCFields/fielddump.gnu.ex
+V=../../../Verification/NSCBCFields
+F=$V/fielddump.llvm.ex         # GNUmake names it fielddump.<comp>.ex; CMake: $V/build/fielddump
+$F b05/plt00000 pressure b05_0.dat   # initial field: the reference amplitude
 for d in b05 b10 hard; do $F $d/plt03000 pressure $d.dat; done
-python3 ../../Verification/NSCBCFields/metrics.py residual 1013250.0 b05/plt00000.dat b05.dat b10.dat hard.dat
+python3 $V/metrics.py residual 1013250.0 b05_0.dat b05.dat b10.dat hard.dat
 ```
 
 The **3.8×** additionally needs the no-boundary floor, which is a fourth run
@@ -232,9 +234,14 @@ mkdir per && (cd per && $EXE ../nscbc-covo.inp \
 The vortex never leaves in that run, so the floor is not the residual itself but
 the difference between the final field and the initial field shifted by `u t`:
 
+```sh
+$F per/plt00000 pressure per0.dat
+$F per/plt03000 pressure per.dat
+```
+
 ```python
 import numpy as np, sys
-sys.path.insert(0, "../../Verification/NSCBCFields")
+sys.path.insert(0, "../../../Verification/NSCBCFields")
 from metrics import load
 x, y, a0, _  = load("per0.dat")       # fielddump of per/plt00000
 x, y, a1, t1 = load("per.dat")        # fielddump of per/plt03000
