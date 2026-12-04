@@ -699,6 +699,7 @@ jobs:
           patterns: |
             -**/Submodules/sundials/**
             -**/Submodules/amrex/**
+            -**/Submodules/PelePhysics/**
           input: sarif-results/cpp.sarif
           output: sarif-results/cpp.sarif
       - name: Upload CodeQL sarif

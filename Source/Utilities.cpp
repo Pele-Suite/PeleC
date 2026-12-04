@@ -7,7 +7,8 @@
 // nx    => input resolution
 // ny    => input resolution
 // nz    => input resolution
-// data  <= output data
+// ncol  => number of columns
+// data  <= output data, resized to nx * ny * nz * ncol
 // -----------------------------------------------------------
 void
 read_binary(
@@ -18,12 +19,15 @@ read_binary(
   const size_t ncol,
   amrex::Vector<double>& data) // needs to be double
 {
+  const size_t nvals = nx * ny * nz * ncol;
+  data.resize(nvals);
+
   std::ifstream infile(iname, std::ios::in | std::ios::binary);
   if (!infile.is_open()) {
     amrex::Abort("Unable to open input file " + iname);
   }
 
-  for (size_t i = 0; i < nx * ny * nz * ncol; i++) {
+  for (size_t i = 0; i < nvals; i++) {
     infile.read(reinterpret_cast<char*>(&data[i]), sizeof(data[i]));
   }
   infile.close();
@@ -36,7 +40,8 @@ read_binary(
 // nx    => input resolution
 // ny    => input resolution
 // nz    => input resolution
-// data  <= output data
+// ncol  => number of columns
+// data  <= output data, resized to nx * ny * nz * ncol
 // -----------------------------------------------------------
 void
 read_csv(
@@ -44,8 +49,11 @@ read_csv(
   const size_t nx,
   const size_t ny,
   const size_t nz,
+  const size_t ncol,
   amrex::Vector<double>& data) // needs to be double
 {
+  data.resize(nx * ny * nz * ncol);
+
   std::ifstream infile(iname, std::ios::in);
   const std::string memfile = read_file(infile);
   if (!infile.is_open()) {
@@ -74,15 +82,25 @@ read_csv(
   iss.clear();
   iss.seekg(0, std::ios::beg);
   std::getline(iss, firstline); // skip header
-  int cnt = 0;
+  size_t irow = 0;
   while (std::getline(iss, line)) {
     std::istringstream linestream(line);
     std::string value;
+    size_t icol = 0;
     while (getline(linestream, value, ',')) {
-      std::istringstream sinput(value);
-      sinput >> data[cnt];
-      cnt++;
+      if (icol < ncol) {
+        std::istringstream sinput(value);
+        sinput >> data[irow * ncol + icol];
+      }
+      icol++;
     }
+    if (icol != ncol) {
+      // File line number: the header is line 1
+      amrex::Abort(
+        "Line " + std::to_string(irow + 2) + " of " + iname +
+        " does not have the expected " + std::to_string(ncol) + " columns");
+    }
+    irow++;
   }
 }
 

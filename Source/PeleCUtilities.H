@@ -426,6 +426,7 @@ void read_csv(
   const size_t nx,
   const size_t ny,
   const size_t nz,
+  const size_t ncol,
   amrex::Vector<double>& data); // needs to be double
 
 // Find position of element in vector

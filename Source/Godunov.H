@@ -1117,13 +1117,9 @@ pc_artif_visc(
 
   for (int n = 0; n < NVAR; n++) {
     if (n != UTEMP) {
-#if (AMREX_SPACEDIM == 2)
-      bool is_tang_vel = (dir == 0 && n == UMY) || (dir == 1 && n == UMX);
-#elif (AMREX_SPACEDIM == 3)
-      bool is_tang_vel = (dir == 0 && (n == UMY || n == UMZ)) ||
-                         (dir == 1 && (n == UMX || n == UMZ)) ||
-                         (dir == 2 && (n == UMX || n == UMY));
-#endif
+      // Momentum components in the active dimensions, other than the normal
+      const bool is_tang_vel =
+        (n >= UMX) && (n < UMX + AMREX_SPACEDIM) && (n != UMX + dir);
       if (!(at_bndry && is_tang_vel)) {
         flx(iv, n) += dx * div * (u(iv, n) - u(ivm, n));
       }

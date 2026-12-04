@@ -4,3 +4,11 @@ query-filters:
   - exclude:
       id: cpp/poorly-documented-function
 
+  # The database covers every RegTest, each with its own mechanism, so
+  # same-named functions (RTY2WDOT, bcnormal, ...) with arrays sized by
+  # different NUM_SPECIES/NVAR are conflated: false positives.
+  - exclude:
+      id: cpp/array-arg-size-mismatch
+  # Fixed-size arrays sized by NUM_SPECIES are the idiom for GPU kernels.
+  - exclude:
+      id: cpp/array-in-interface
