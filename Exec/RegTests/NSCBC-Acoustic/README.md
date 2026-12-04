@@ -314,8 +314,11 @@ ownership); the registers ride in the checkpoint as `NSCBCRegisters`. Decomposit
 bit-identical on every state field, including a 400×64 grid whose
 `max_grid_size=32` splits the register faces tangentially across ranks, and
 so is a 2-D radial pulse on 16 boxes with every face characteristic (n1 vs
-n4, inviscid and viscous) — the case that exposed, and now gates, the
-cross-rank register reads described in the design note.
+n4, inviscid and viscous) — the case that exposed the cross-rank register
+reads described in the design note. These are manual checks: CI runs no
+restart or rank-count comparison, and its only register test
+(`nscbc-pulse2d-registers`) checks that a 10-step NDNR run with a signal on
+the faces completes.
 (Note the case GNUmakefile defaults to `USE_MPI=FALSE`; build with
 `USE_MPI=TRUE` before believing any `mpiexec` result, and compare
 plotfiles field-by-field — a multi-rank run shards `Cell_D`.)

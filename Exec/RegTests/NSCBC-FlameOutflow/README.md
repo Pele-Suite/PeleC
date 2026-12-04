@@ -518,7 +518,9 @@ history.
 
 ### An inert front
 
-The same profile with the chemistry off (`pelec.do_react=0`): only the
+The same profile with the chemistry off (`pelec.do_react=0
+pelec.bc_nscbc_beta_s=1` on the `nscbc-flameexit.inp` command line: that
+input sets β_s = 0, which PeleC refuses without reactions): only the
 temperature and composition jump leaves, and conduction across it is its only
 dilatation. `extrap_material = 0`, β = 0.5, order 2, plotfiles every
 1×10⁻⁵ s; the largest domain-mean excursion over the run and the residual at

@@ -198,9 +198,9 @@ comparison region, so the difference is the outflow's own error. :math:`R` is th
    Outflow                         :math:`\sigma`  ``eT``  :math:`\beta_s`   mean :math:`\Delta p`  :math:`R` [%]
    ==============================  ==============  ======  ================  =====================  =============
    hard ``p = p_amb``              --              --      --                --527                  --
-   characteristic                  0.25            0       1                 +2252                  0.76
+   characteristic                  0.25            0       1                 +2752                  0.76
    characteristic                  0.25            1       0                 **--507**              0.76
-   characteristic                  1               0       1                 +2009                  2.56
+   characteristic                  1               0       1                 +2377                  2.56
    characteristic                  1               1       0                 --522                  2.56
    characteristic                  16              0       1                 **+39**                28.1
    characteristic                  16              1       0                 --511                  28.1
@@ -463,9 +463,11 @@ the domain length normal to the face), and the relaxation then ignores the wave 
 Registers live on level 0 only: a refined level touching a characteristic face fills it without them (PeleC's
 fine-face warning says so; keep refinement off characteristic faces anyway). They ride in checkpoints, and the
 whole store is replicated on every rank, so every fill reads the same registers whatever the decomposition
-(measured bit-identical n1 vs n4 and n6, and across a restart on a different rank count). The price is a store of
-the whole boundary skin on every rank and one face-sized reduction per advance, which is small at present scales
-but does not scale without limit (see ``Docs/NSCBC-boundary-registers-design.md``). The registers update once
+(measured bit-identical n1 vs n4 and n6, and across a restart on a different rank count; manual checks, not CI).
+The price is a store of the characteristic (``Inflow``/``UserBC``) faces' level-0 skin on every rank, seven
+doubles per face point (29 MB per rank for two 512² faces), and one face-sized reduction per advance; periodic,
+wall and ``FOExtrap`` faces hold none. That does not scale without limit (see
+``Docs/NSCBC-boundary-registers-design.md``). The registers update once
 per coarse step, after the finer levels have averaged down, and are kept in double precision in every
 build (the checkpoint records this; a register file of another layout re-seeds). A band point whose state is
 unusable keeps its register, counted (``register frozen``); EB-covered band points are skipped. Their reference means need a few register time
@@ -597,7 +599,10 @@ fallback is a bug that will not be found.
    ``material structure`` advisory printed          A front, flame or density gradient is sitting in the
                                                     outflow boundary cells (:math:`|dS|` > 5% of ρ per cell). A
                                                     flame: turn on the flame closures (``extrap_temperature = 1``,
-                                                    ``beta_s = 0``). A front without heat release: raise
+                                                    ``beta_s = 0``) below :math:`\sigma` = 16; at
+                                                    :math:`\sigma \ge 16` a flame sitting on the outflow keeps
+                                                    ``beta_s = 1`` (``beta_s = 0`` is for a front crossing
+                                                    it). A front without heat release: raise
                                                     :math:`\sigma` instead. Keep ``extrap_material`` off if it
                                                     is about to cross.
    ``EB covered stencil`` count above zero          Covered cells are in the boundary stencil; the stencil

@@ -97,9 +97,11 @@ def main():
         print("-" * len(hdr))
         prof = {}
         for d in a.runs:
+            # normpath: a tab-completed "runs/x/" has an empty basename
+            name = os.path.basename(os.path.normpath(d))
             fp, tt = plt_at(a.fielddump, d, a.time, scratch)
             if abs(tt - tr) > 0.02 * max(tr, 1e-300):
-                print(f"{os.path.basename(d):<18} SKIPPED: nearest plotfile is "
+                print(f"{name:<18} SKIPPED: nearest plotfile is "
                       f"at t = {tt:.4g}, reference is at {tr:.4g}")
                 continue
             Q = {}
@@ -112,8 +114,9 @@ def main():
             dp = Q["pressure"] - R["pressure"][:, :nx]
             dT = Q["Temp"] - R["Temp"][:, :nx]
             du = Q["x_velocity"] - R["x_velocity"][:, :nx]
-            prof[os.path.basename(d)] = np.sqrt((dp ** 2).mean(axis=0))
-            print(f"{os.path.basename(d):<18} {dp.mean():9.1f} "
+            # keyed by the argument: two runs may share a basename
+            prof[d] = (name, np.sqrt((dp ** 2).mean(axis=0)))
+            print(f"{name:<18} {dp.mean():9.1f} "
                   f"{np.sqrt((dp**2).mean()):9.1f} "
                   f"{np.sqrt((dp[:, bl]**2).mean()):10.1f} "
                   f"{np.abs(dp).max():9.1f} "
@@ -124,7 +127,7 @@ def main():
             cells = [0, 1, 2, 4, 8, 16, 32, 64]
             print("\nrms_y(dp) vs cells in from the outflow:")
             print(f"{'':<18}" + "".join(f"{c:>9}" for c in cells))
-            for n, pr in prof.items():
+            for n, pr in prof.values():
                 print(f"{n:<18}" + "".join(
                     f"{pr[len(pr) - 1 - c]:9.1f}" for c in cells
                     if c < len(pr)))

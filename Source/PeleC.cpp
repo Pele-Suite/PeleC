@@ -1452,8 +1452,10 @@ PeleC::post_init(amrex::Real /*stop_time*/)
   BL_PROFILE("PeleC::post_init()");
 
   if (level == 0) {
+    // From level 0 also: the nesting check covers every level up to
+    // amr.max_level, including levels not yet built.
     const int finest = parent->finestLevel();
-    for (int lev = 1; lev <= finest; ++lev) {
+    for (int lev = 0; lev <= finest; ++lev) {
       getLevel(lev).nscbc_check_fine_faces();
     }
   }

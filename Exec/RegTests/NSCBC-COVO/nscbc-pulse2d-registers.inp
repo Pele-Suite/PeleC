@@ -1,0 +1,55 @@
+# NSCBC-Pulse2D, CI variant for the boundary registers and transverse terms.
+# The regression harness stops every test at max_step = 10, by which time
+# the centred pulse of nscbc-pulse2d.inp is still 5 cm from every face and
+# the faces are bitwise ambient.  Here the pulse sits near the hi-hi corner,
+# so the two hi faces carry a real, tangentially varying signal from step 0:
+# the NDNR register update and composition (bc_nscbc_ndnr), the transverse
+# terms and their padded fill (beta < 1), and corner ownership all act on
+# nonzero data within the ten steps.  Not a protocol case; see
+# nscbc-pulse2d.inp for that.
+max_step  = 3000
+stop_time = 2.6e-4
+
+geometry.is_periodic = 0 0
+geometry.coord_sys   = 0
+geometry.prob_lo     = -5.0 -5.0
+geometry.prob_hi     =  5.0  5.0
+
+pelec.lo_bc = "UserBC" "UserBC"
+pelec.hi_bc = "UserBC" "UserBC"
+
+pelec.bc_nscbc         = 1
+pelec.bc_nscbc_sigma   = 16.0
+pelec.bc_nscbc_beta    = 0.5
+pelec.bc_nscbc_ndnr    = 1
+pelec.bc_nscbc_order   = 2
+
+prob.probtype    = 1
+prob.pulse_amp   = 1.0e-3
+prob.pulse_width = 0.06
+prob.centre      = 0.9 0.9
+
+pelec.do_hydro = 1
+pelec.do_mol = 0
+pelec.diffuse_vel = 0
+pelec.diffuse_temp = 0
+pelec.diffuse_spec = 0
+pelec.do_react = 0
+pelec.allow_negative_energy = 0
+
+pelec.cfl = 0.4
+pelec.init_shrink = 1.0
+pelec.change_max = 1.05
+pelec.v = 1
+amr.v = 1
+
+amr.n_cell   = 200 200
+amr.max_level = 0
+amr.blocking_factor = 8
+amr.max_grid_size = 64
+
+amr.checkpoint_files_output = 0
+amr.plot_files_output = 1
+amr.plot_int = 100
+amr.plot_file = plt
+amr.derive_plot_vars = pressure x_velocity y_velocity

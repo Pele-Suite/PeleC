@@ -5,7 +5,8 @@
 # meets the six faces at normal incidence, the twelve edges at 45 degrees and
 # the eight corners along the body diagonal, so a ghost cell that lies outside
 # the domain in two or three directions at once is exercised by a real wave
-# rather than by a quiescent state.  The initial condition is exactly isotropic
+# rather than by a quiescent state.  (Not under CTest: its max_step = 10 ends
+# long before the front, due at about 7.2e-5 s, reaches any face.)  The initial condition is exactly isotropic
 # about the box centre, so any departure from sphericity in the departing front
 # is boundary-generated and no reference solution is needed to say so.
 #

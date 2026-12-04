@@ -4,17 +4,22 @@
 # (-DAMReX_DIR=<prefix>/lib/cmake/AMReX).  If what you have is a source tree --
 # a PelePhysics submodule checkout, say -- use this instead:
 #
-#   make -j                                  # air, 2 species: 70 checks
-#   make Chemistry_Model=LiDryer -j          # a reacting mechanism: 75 checks,
+#   make -j                                  # air, 2 species: 71 checks
+#   make Chemistry_Model=LiDryer -j          # a reacting mechanism: 76 checks,
 #                                            # C7 (the reaction source) included
+#
+# The mechanism and EOS are part of the executable's name and object
+# directory (nscbc1d.gnu.air.Fuego.ex, nscbc1d.gnu.LiDryer.Fuego.ex), so the
+# builds above coexist in one directory and neither reuses the other's
+# objects.  The driver is rebuilt when Source/NSCBC.H changes.
 #
 # AMREX_HOME may come from the environment, which is the usual thing when the
 # amrex you build against lives under another Pele repository:
 #
 #   export AMREX_HOME=$HOME/src/PeleLMeX/Submodules/PelePhysics/Submodules/amrex
-#   make -j && ./nscbc1d.gnu.ex
+#   make -j && ./nscbc1d.gnu.air.Fuego.ex
 #
-# `./nscbc1d.gnu.ex sweep` also dumps the sigma table.
+# `./nscbc1d.gnu.air.Fuego.ex sweep` also dumps the sigma table.
 #
 # Like the CMake build this compiles exactly two translation units: the driver
 # and the mechanism.  PelePhysics' EOS is header-only at this level, so none of
@@ -41,6 +46,9 @@ Chemistry_Model ?= air
 PELE_EOS        ?= Fuego
 
 programs += nscbc1d
+
+# One executable and object directory per mechanism/EOS (see above).
+USERSuffix = .$(Chemistry_Model).$(PELE_EOS)
 
 include $(AMREX_HOME)/Tools/GNUMake/Make.defs
 
@@ -79,6 +87,13 @@ endif
 DEFINES += -DNUM_ADV=0 -DNUM_AUX=0
 
 include $(AMREX_HOME)/Tools/GNUMake/Make.rules
+
+# AMReX's multiple-executables rule compiles the program itself without
+# reading back its dependency file: name the headers the driver tests, so an
+# edit to the kernel rebuilds it instead of re-running the old binary.
+$(multiple_executables): $(PELE_HOME)/Source/NSCBC.H \
+                         $(PELE_HOME)/Source/IndexDefines.H \
+                         $(PELE_HOME)/Source/Constants.H
 
 clean::
 	$(SILENT) $(RM) $(multiple_executables)
