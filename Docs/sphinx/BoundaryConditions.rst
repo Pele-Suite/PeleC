@@ -148,7 +148,9 @@ cells beyond both the face and the seam on a strip that ends at the seam, and wi
 periodic images, so the seam-face fluxes that read both stay conservative. A box's outermost ghost row (and the
 strip's far row) loses a tangential neighbour, so with :math:`\beta < 1` the advance carries and fills one ghost
 layer more than the solver reads, which keeps that row out of every flux at seams and interior box boundaries
-alike. The cost is that the transverse difference is first order in the two
+alike (the LES models pad their own fills the same way). On levels 2 and above the wider fill can need a larger
+``amr.blocking_factor`` (for example 16 with EB and MOL at refinement ratio 2); PeleC checks this at startup and
+aborts naming the value needed. The cost is that the transverse difference is first order in the two
 seam rows, so the fill there is not exactly invariant under moving the seam. The periodic-seam check printed at
 startup (only when :math:`\beta < 1`) reports the corner mismatch, expected 0, skips EB-covered boundary cells, and counts non-finite ghosts rather than aborting.
 
