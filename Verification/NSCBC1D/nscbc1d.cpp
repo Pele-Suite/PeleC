@@ -738,32 +738,44 @@ check_species()
   check(resid < 1e-14, "UEDEN == UEINT + KE exactly", buf);
 }
 
-// The NDNR outlet register as PeleC::nscbc_update_registers (added in part
-// 6/7 of the NSCBC series) keeps
-// it: seeded on the first update, updated once per step after the advance,
-// tau = 6 L / c, the outgoing invariant referenced to an EMA'd impedance,
-// and the composed correction the outgoing-wave pressure
-// p'_+ = 1/2 rho c_ref (R_out - EMA(R_out)).  hi face: u_out = u.
+// The NDNR outlet register exactly as PeleC::nscbc_update_registers (part
+// 6/7 of the NSCBC series) keeps it: seeded on the first update (dp = 0),
+// updated once per step after the advance, w = dt / (6 L / c + dt) with the
+// local c, separate EMAs of u_out and p, and a slowly-EMA'd reference
+// impedance rc_ref (the PREVIOUS ema_rhoc; the local rho c on the seeding
+// step).  The outgoing invariant's departure from its mean is formed from
+// the two deviations,
+//   dR_out = (u_out - EMA(u_out)) + (p - EMA(p)) / rc_ref,
+// and the composed correction is the outgoing-wave pressure
+// p'_+ = 1/2 rc_ref dR_out.  hi face: u_out = u.
+//
+// Never EMA(u + p / rc_ref) itself: the mean p / rho c (~2e4 cm/s in air)
+// turns any change of the impedance into a spurious wave -- a flame leaving
+// through the outlet halves rho c there (see Source/BCfill.cpp, reg::ema_p,
+// and check_ndnr_impedance_step).  For a fixed impedance the two forms agree.
 struct NdnrRegister
 {
   bool seeded = false;
-  Real ema_R = 0.0, ema_rc = 0.0, dp = 0.0;
+  Real ema_u = 0.0, ema_p = 0.0, ema_rc = 0.0, dp = 0.0;
   void update(const Prim& qb, Real L, Real dt)
   {
     const Real cb = sound_speed(qb);
     const Real rhoc = qb.rho * cb;
     const Real rc_ref = seeded ? ema_rc : rhoc;
-    const Real R_out = qb.u + qb.p / rc_ref;
+    const Real u_out = qb.u;
     const Real w = dt / (6.0 * L / cb + dt);
     if (!seeded) {
-      ema_R = R_out;
+      ema_u = u_out;
+      ema_p = qb.p;
       ema_rc = rhoc;
       seeded = true;
     } else {
-      ema_R += w * (R_out - ema_R);
+      ema_u += w * (u_out - ema_u);
+      ema_p += w * (qb.p - ema_p);
       ema_rc += w * (rhoc - ema_rc);
     }
-    dp = 0.5 * rc_ref * (R_out - ema_R);
+    const Real dR_out = (u_out - ema_u) + (qb.p - ema_p) / rc_ref;
+    dp = 0.5 * rc_ref * dR_out;
   }
   Real target(Real p_t) const { return seeded ? p_t + dp : p_t; }
 };
@@ -1885,7 +1897,7 @@ check_diffusive_gradient()
   std::snprintf(
     buf, sizeof(buf), "implied face dT/dx is %.1f%% of the interior value",
     100.0 * (T_g - get_prim(sN).T) / dT_cell);
-  check(true, "  (reported) face temperature gradient", buf);
+  report("  (reported) face temperature gradient", buf);
 
   // Species: Y is minmod-extrapolated, so it should be a clean continuation.
   // Uniform composition here, so the ghost must reproduce it exactly.
@@ -1915,7 +1927,7 @@ check_diffusive_gradient()
     "%.1f%% of the interior value",
     100.0 * (T_g - get_prim(sN).T) / dT_cell,
     100.0 * (T_gT - get_prim(sN).T) / dT_cell);
-  check(true, "  (reported) the two closures side by side", buf);
+  report("  (reported) the two closures side by side", buf);
 
   // The point of the closure is the DIFFUSIVE flux, so it must not have cost
   // anything on the hyperbolic side: a uniform state must still come back
@@ -4219,6 +4231,73 @@ check_ndnr_long_time()
     "NDNR settles in a vented duct over 60 L/c", buf);
 }
 
+// C17b: the NDNR register under an impedance step.  The outlet's p and u
+//      are held fixed while rho c halves over 1e-5 s (T 300 -> ~1200 K at
+//      constant p: a flame leaving through the outlet).  There is no wave,
+//      so the register's correction must stay zero.  PeleC's form (separate
+//      EMAs of u and p, NdnrRegister) gives exactly 0; the single
+//      EMA(u + p / rc_ref) it replaced reads the drift of the mean
+//      p / rc_ref as a pressure wave -- ~1e5 dyn/cm^2 here, the 14% wave
+//      NSCBC-FlameOutflow measured.  It is run alongside so the scenario is
+//      shown to discriminate between the two.
+void
+check_ndnr_impedance_step()
+{
+  const Case cs;
+  auto eos = pele::physics::PhysicsType::eos();
+  Prim q{};
+  for (int k = 0; k < NUM_SPECIES; k++) {
+    q.Y[k] = air_Y(k);
+  }
+  q.u = 1.0e3; // a mean outflow: the u deviation must cancel too
+  q.p = cs.p0;
+  auto at_T = [&](Real T) {
+    Real e = 0.0;
+    q.T = T;
+    eos.PYT2RE(q.p, q.Y, T, q.rho, e);
+  };
+  at_T(cs.T0);
+  const Real rc0 = q.rho * sound_speed(q);
+
+  NdnrRegister reg;
+  // The form PeleC dropped, kept here only as the contrast.
+  bool old_seeded = false;
+  Real old_R = 0.0, old_rc = 0.0, old_max = 0.0;
+  const Real dt = 2.5e-7, t_ramp = 1.0e-5, t_end = 4.0e-3; // ~2 tau
+  Real t = 0.0, new_max = 0.0;
+  while (t < t_end) {
+    t += dt;
+    const Real s = std::min(t / t_ramp, 1.0);
+    at_T(cs.T0 * (1.0 + 3.0 * s));
+    reg.update(q, cs.L, dt);
+    new_max = nmax(new_max, std::abs(reg.dp));
+
+    const Real cb = sound_speed(q);
+    const Real rhoc = q.rho * cb;
+    const Real rc_ref = old_seeded ? old_rc : rhoc;
+    const Real R_out = q.u + q.p / rc_ref;
+    const Real w = dt / (6.0 * cs.L / cb + dt);
+    if (!old_seeded) {
+      old_R = R_out;
+      old_rc = rhoc;
+      old_seeded = true;
+    } else {
+      old_R += w * (R_out - old_R);
+      old_rc += w * (rhoc - old_rc);
+    }
+    old_max = nmax(old_max, std::abs(0.5 * rc_ref * (R_out - old_R)));
+  }
+  const Real rc1 = q.rho * sound_speed(q);
+  char buf[220];
+  std::snprintf(
+    buf, sizeof(buf),
+    "rho c x%.3f at fixed p, u: max |dp| %.2e (one-EMA form %.2e) dyn/cm^2",
+    rc1 / rc0, new_max, old_max);
+  check(
+    (new_max < 1.0e-9 * cs.p0) && (old_max > 1.0e3),
+    "NDNR register ignores an impedance step", buf);
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -4315,6 +4394,8 @@ main(int argc, char* argv[])
       "\nC17 NDNR long-time check: SKIPPED under SRK (dynamic; "
       "EOS-independent, gated under Fuego)\n");
 #endif
+    std::printf("\nC17b NDNR register under an impedance step\n");
+    check_ndnr_impedance_step();
     std::printf("\nC7  reaction source term\n");
     check_reaction_source();
     std::printf("\nC8  diffusive behaviour of the ghost\n");

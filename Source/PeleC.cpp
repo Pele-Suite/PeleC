@@ -1285,6 +1285,14 @@ PeleC::post_timestep(int iteration)
   clipSootMoments(S_new, ng_pts);
 #endif
 
+  // Boundary-register update: once per coarse step, from the level-0 state
+  // once it is final (after the finer levels' reflux and average-down
+  // above), outside every fill path -- the registers the fills read during
+  // the NEXT step (Docs/NSCBC-boundary-registers-design.md).
+  if (level == 0) {
+    nscbc_update_registers(parent->dtLevel(0));
+  }
+
   problem_post_timestep();
 
   if (level == 0) {
@@ -1333,13 +1341,6 @@ PeleC::post_restart()
     amrex::Gpu::hostToDevice, PeleC::h_prob_parm_device,
     PeleC::h_prob_parm_device + 1, PeleC::d_prob_parm_device);
 
-  // A restart runs neither post_init nor post_regrid, so the warning about
-  // refined grids on a characteristic face, and the periodic-seam check (a
-  // restart may switch bc_nscbc on or change beta or the grids), have to be
-  // issued from here.  The seam check fills ghost cells through
-  // bcnormal_nscbc, so it waits for problem_post_restart below.
-  nscbc_check_fine_faces();
-
 #ifdef PELE_USE_SPRAY
   postRestartParticles(parent->theRestartFile());
 #endif
@@ -1361,6 +1362,14 @@ PeleC::post_restart()
   if (use_explicit_filter) {
     init_filters();
   }
+
+  // A restart runs neither post_init nor post_regrid, so the warning about
+  // refined grids on a characteristic face (and the nesting check it runs
+  // first), and the periodic-seam check (a restart may switch bc_nscbc on
+  // or change beta or the grids), have to be issued from here.  Both need
+  // nGrowF, so they follow init_filters above; the seam check fills ghost
+  // cells through bcnormal_nscbc, so it waits for problem_post_restart.
+  nscbc_check_fine_faces();
 
   // initialize diagnostics
   init_diagnostics();

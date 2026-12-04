@@ -247,8 +247,8 @@ the formulation, not of either code.
 
 The stateful repairs from `Docs/NSCBC-boundary-registers-design.md`, wired
 into PeleC (`pelec.bc_nscbc_nri=1` for inlets, `pelec.bc_nscbc_ndnr=1` for
-outlets; registers update once per level-0 advance in
-`PeleC::nscbc_update_registers`, and `BCfill` composes the effective target —
+outlets; registers update once per coarse step, from `post_timestep` on
+level 0, in `PeleC::nscbc_update_registers`, and `BCfill` composes the effective target —
 the kernel stays a pure function).
 
 **NRI** (inlet reflection cancellation), duct point relax_u = 2, f = 0.8 f0,

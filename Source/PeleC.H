@@ -172,8 +172,8 @@ public:
   // Report the characteristic fill's periodicity: the worst mismatch between
   // a corner ghost cell and its image one period away along a periodic
   // tangential direction (expected 0: the transverse stencil does not cross
-  // the seam; see BCfill.cpp; a nonzero value is flagged).  Never aborts:
-  // non-finite pairs are counted and reported.
+  // the seam; see BCfill.cpp; a nonzero value is flagged).  Aborts on a
+  // non-finite ghost pair (outside EB-covered cells: a broken fill).
   // Runs once, from post_init or (after problem_post_restart) post_restart,
   // and only with transverse terms on (bc_nscbc_beta < 1) and a
   // characteristic face that has a periodic tangential direction.

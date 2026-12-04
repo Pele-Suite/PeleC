@@ -10,7 +10,7 @@
 # the strip at the seam; the tangential stencil does not cross the seam, so
 # the agreement is exact: the mismatch is 0 here (vortex at y-fraction 0, 0.02
 # or 0.98, either face).  The check REPORTS it, flags a nonzero value, and
-# counts non-finite ghosts rather than aborting.
+# aborts on a non-finite ghost.
 #
 # Three things have to be true for the check to discriminate, and all three
 # are arranged here rather than left to luck:
