@@ -124,7 +124,9 @@ cell uses the same ρc.
   fix-up recomputes (on a strip that ends at the seam) equal their images and the
   seam fluxes stay conservative. Otherwise the neighbours are clamped into the
   domain ∩ FAB, and the difference degrades to one-sided or vanishes at clamped
-  corners.
+  corners. A FAB's outermost ghost row is clamped too, so with `β < 1` Sborder
+  carries one ghost layer more than the solver reads, and that row reaches no
+  flux at seams or interior box boundaries.
 * **Point values, no derivatives.** The reaction source `S_react = dp/dt|_chem` is an
   EOS/chemistry evaluation at cell `N` alone. The EOS closes the fill
   (`(p_g, S_g or T_g, Y_g) → (ρ_g, e_g)`).

@@ -19,7 +19,7 @@ structure sitting on the periodic seam, and `bc_nscbc_beta < 1` so the
 transverse stencil is assembled too. Expect a line like
 
 ```
-  NSCBC periodic-seam check: dir 0 lo, periodic tangential dir 1 -- 24 corner
+  NSCBC periodic-seam check: dir 0 lo, periodic tangential dir 1 -- 32 corner
   image pairs, worst relative mismatch 0 (largest boundary-row
   cell-to-cell variation near the seam 0.0538)
 ```
@@ -29,9 +29,10 @@ read in place across the periodic direction, and the tangential difference
 stops at the seam (one-sided in the row on either side), so the corner ghosts
 amrex's corner protocol recomputes on its strip equal their images exactly:
 0 here on either face and with the vortex at y-fraction 0, 0.02 or 0.98. The
-check compares the nghost - 1 corner rows nearest the seam (the strip's far
-row is not periodic, and no domain-face flux reads it), flags a nonzero
-mismatch, and aborts only on a non-finite ghost. `prob.H` wraps the vortex
+check compares the corner pairs the solver reads (the advance pads its ghost
+band by one layer so the strip's far row, which loses a tangential
+neighbour, reaches no flux), skips EB-covered boundary cells, flags a nonzero
+mismatch, and counts non-finite ghosts rather than aborting. `prob.H` wraps the vortex
 across the periodic y, so the initial condition is periodic and the variation
 the check sees is the vortex's, not a jump at the seam. A zero variation means the measurement says nothing, which is what
 `nscbc-covo.inp` and `nscbc-acoustic.inp` give: their states are uniform along
