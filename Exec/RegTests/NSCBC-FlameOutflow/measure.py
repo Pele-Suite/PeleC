@@ -27,6 +27,7 @@ Needs `fielddump` from Verification/NSCBCFields on PATH or via --fielddump.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -52,15 +53,22 @@ def dump(exe, plt, var, scratch):
 
 
 def plt_at(exe, d, target, scratch):
-    """The plotfile in d closest in time to target."""
+    """The plotfile in d closest in time to target; exits if it is more than
+    2% of target away (e.g. only plt00000 and a final plotfile exist)."""
     best, bt, bd = None, None, np.inf
     for p in sorted(os.listdir(d)):
         f = os.path.join(d, p)
-        if not (p.startswith("plt") and os.path.isdir(f)):
+        if not (re.fullmatch(r"plt\d+", p) and os.path.isdir(f)):
             continue
         _, m = dump(exe, f, "Temp", scratch)
         if abs(m["t"] - target) < bd:
             best, bt, bd = f, m["t"], abs(m["t"] - target)
+    if best is None:
+        sys.exit(f"no plt<digits> plotfiles in {d}")
+    if bd > 0.02 * abs(target):
+        sys.exit(f"{d}: no plotfile within 2% of t = {target:.4g} s (nearest "
+                 f"is {best} at t = {bt:.4g} s); run with stop_time = "
+                 f"{target:g} (see README.md) or pass a matching --time")
     return best, bt
 
 
@@ -79,8 +87,6 @@ def main():
 
     with tempfile.TemporaryDirectory() as scratch:
         rp, tr = plt_at(a.fielddump, a.ref, a.time, scratch)
-        if rp is None:
-            sys.exit(f"no plotfiles in {a.ref}")
         print(f"reference {rp}   t = {tr:.5g} s")
         R = {v: dump(a.fielddump, rp, v, scratch)[0] for v in VARS}
 
@@ -92,8 +98,6 @@ def main():
         prof = {}
         for d in a.runs:
             fp, tt = plt_at(a.fielddump, d, a.time, scratch)
-            if fp is None:
-                continue
             if abs(tt - tr) > 0.02 * max(tr, 1e-300):
                 print(f"{os.path.basename(d):<18} SKIPPED: nearest plotfile is "
                       f"at t = {tt:.4g}, reference is at {tr:.4g}")

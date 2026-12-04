@@ -4,8 +4,8 @@
 # (-DAMReX_DIR=<prefix>/lib/cmake/AMReX).  If what you have is a source tree --
 # a PelePhysics submodule checkout, say -- use this instead:
 #
-#   make -j                                  # air, 2 species: 70 checks
-#   make Chemistry_Model=LiDryer -j          # a reacting mechanism: 74 checks,
+#   make -j                                  # air, 2 species: 71 checks
+#   make Chemistry_Model=LiDryer -j          # a reacting mechanism: 76 checks,
 #                                            # C7 (the reaction source) included
 #
 # AMREX_HOME may come from the environment, which is the usual thing when the

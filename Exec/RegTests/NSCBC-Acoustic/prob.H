@@ -29,7 +29,9 @@
 //                  residual left behind should be a small fraction of the
 //                  incident amplitude.  Historical configuration; unchanged.
 //
-//  pulse_type = 1  RADIAL.  A Gaussian pressure pulse at the box centre,
+//  pulse_type = 1  RADIAL.  A Gaussian pressure pulse at prob.x0 (the box
+//                  centre in nscbc-acoustic-3d-radial.inp; set it, since the
+//                  default x0 is the planar pulse's 0.35 0.5 0.5),
 //                  isentropic and AT REST, so it splits into an outgoing
 //                  spherical (2-D: circular) wave and an imploding one.  Every
 //                  face is a characteristic outflow.
@@ -41,9 +43,9 @@
 //  diagonal, in a single run.  Those are the places where a ghost cell lies
 //  outside the domain in more than one direction at once, so they test the
 //  corner-ownership rule in BCfill.cpp rather than the 1-D algebra in NSCBC.H.
-//  Because the initial condition is exactly isotropic about the box centre,
-//  ANY departure from isotropy in the departing front is boundary-generated,
-//  and no reference solution is needed to say so.
+//  With the pulse at the box centre the initial condition is exactly
+//  isotropic about it, so ANY departure from isotropy in the departing front
+//  is boundary-generated, and no reference solution is needed to say so.
 //
 //  Run either with pelec.bc_nscbc = 0 to see what a hard boundary does.
 // ---------------------------------------------------------------------------

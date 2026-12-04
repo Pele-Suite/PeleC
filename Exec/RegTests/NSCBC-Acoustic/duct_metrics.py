@@ -24,7 +24,9 @@ import tempfile
 import numpy as np
 
 FIELDDUMP = os.environ.get("FIELDDUMP", "fielddump")
-RHO0 = 1.1339884e-3  # printed by amrex_probinit (Null mechanism, 300 K, 1 atm)
+# GammaLaw air (W = 28.97, gamma = 1.4) at the case's p_amb, T_amb (1 atm,
+# 300 K): the banner's rho_amb = 1.17682e-3 and c = 34719.0
+RHO0 = 1.01325e6 * 28.97 / (8.31446261815324e7 * 300.0)
 C0 = 34719.0
 
 

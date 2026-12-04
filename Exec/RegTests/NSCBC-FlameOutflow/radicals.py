@@ -5,8 +5,14 @@ controlled; the radical peak sits in the reaction zone, which is what actually
 has to cross the boundary for the beta_s term to have anything to correct.  For
 the front POSITION the radical is also sharper: the T-midpoint contour is a
 smooth ramp over ~10 cells, the CH3 peak is 2-3.
+
+    FIELDDUMP=.../fielddump python3 radicals.py {h2|ch4} <rundir>
+
+reports the front from every plt<digits> in <rundir> and the boundary column
+of the last one.
 """
 import os
+import re
 import sys
 
 import numpy as np
@@ -21,7 +27,9 @@ FIELDDUMP = os.environ.get('FIELDDUMP', 'fielddump')
 def var(pltf, name):
     import tempfile
     with tempfile.TemporaryDirectory() as sc:
-        return _dump(FIELDDUMP, pltf, name, sc)
+        a, m = _dump(FIELDDUMP, pltf, name, sc)
+    # measure.dump returns (array, dict); the users below index a tuple
+    return a, tuple(m[k] for k in ('nx', 'ny', 'xlo', 'ylo', 'dx', 'dy', 't'))
 
 
 def massfrac(pltf, sp):
@@ -77,16 +85,21 @@ def boundary_profile(pltf, species):
 
 
 if __name__ == '__main__':
+    # usage: radicals.py {h2|ch4} <rundir>
     which = sys.argv[1] if len(sys.argv) > 1 else 'ch4'
+    if len(sys.argv) < 3:
+        sys.exit('usage: radicals.py {h2|ch4} <rundir>')
+    d = sys.argv[2]
+    ps = [f'{d}/{p}' for p in sorted(
+        (p for p in os.listdir(d)
+         if re.fullmatch(r'plt\d+', p) and os.path.isdir(f'{d}/{p}')),
+        key=lambda p: int(p[3:]))]
+    if not ps:
+        sys.exit(f'no plt<digits> plotfiles in {d}')
     if which == 'h2':
-        d = '/tmp/h2/final/ref'
-        ps = [f'{d}/plt00000', f'{d}/plt00400', f'{d}/plt00974']
         report(ps, 'H', 'H2/air phi=0.40, LiDryer, Le~0.3')
         b = boundary_profile(ps[-1], ['H', 'OH'])
     else:
-        d = sys.argv[2] if len(sys.argv) > 2 else '/tmp/ch4/ic'
-        ps = sorted(f'{d}/{p}' for p in os.listdir(d)
-                    if p.startswith('plt') and os.path.isdir(f'{d}/{p}'))
         report(ps, 'CH3', 'CH4/air phi=0.75, drm19, Le=0.97')
         b = boundary_profile(ps[-1], ['CH3', 'H'])
     print(f'\n--- boundary column at t = {b["t"]:.3e} s')

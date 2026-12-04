@@ -112,8 +112,10 @@ public:
   // corner strip) one neighbour lies outside the FAB: that row is one-sided
   // where the neighbouring box, or the periodic image, fills the same cells
   // centred.  One padded layer keeps that row out of every flux (CTU
-  // flattening reads numGrow() deep), so all boxes and both sides of a seam
-  // compute the same face fluxes.
+  // flattening reads numGrow() deep; the LES models pad their own fills the
+  // same way), so all boxes and both sides of a seam compute the same face
+  // fluxes.  The wider fill needs a larger blocking factor on levels >= 2
+  // (nscbc_check_nesting) and one more EB grow cell (main.cpp).
   static int nscbc_border_pad()
   {
     return (bc_nscbc && (bc_nscbc_beta < 1.0)) ? 1 : 0;
@@ -142,12 +144,17 @@ public:
   // stencil is level-local, so a fine patch on such a face makes the
   // boundary condition level-dependent.  Called from post_regrid,
   // post_init and post_restart; no-op on level 0 or when bc_nscbc is off.
+  // Also runs nscbc_check_nesting first.
   void nscbc_check_fine_faces() const;
+  // Abort when the NSCBC pad makes the advance's fill too wide for this
+  // level's blocking factor (FillPatcher proper nesting, levels >= 2).
+  void nscbc_check_nesting() const;
 
   // Report the characteristic fill's periodicity: the worst mismatch between
   // a corner ghost cell and its image one period away along a periodic
   // tangential direction (expected 0: the transverse stencil does not cross
-  // the seam; see BCfill.cpp).  Aborts only on a non-finite ghost.
+  // the seam; see BCfill.cpp; a nonzero value is flagged).  Never aborts:
+  // non-finite pairs are counted and reported.
   // Runs once, from post_init or (after problem_post_restart) post_restart,
   // and only with transverse terms on (bc_nscbc_beta < 1) and a
   // characteristic face that has a periodic tangential direction.

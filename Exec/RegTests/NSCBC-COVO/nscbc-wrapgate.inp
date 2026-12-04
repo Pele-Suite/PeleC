@@ -6,13 +6,11 @@
 # The check measures an identity that needs no reference solution: where a
 # tangential direction is periodic, a characteristic ghost cell and its image
 # one period away should agree.  amrex's corner protocol (StateDataPhysBCFunct
-# recomputes corner ghosts on a strip FAB holding only their image band) makes
-# exact agreement unattainable once the transverse terms are on: the
-# tangential stencil is read in place across the seam, but on the strip it is
-# cut at the strip's edge.  That leaves a residual of 1.1e-4 to 1.5e-4 here
-# (vortex at y-fraction 0, 0.02 or 0.98, either face).  The check REPORTS it and
-# aborts only on a non-finite ghost: no tolerance separates this residual from
-# a broken fill, and translation invariance is the test that does.
+# recomputes corner ghosts on a strip FAB holding only their image band) ends
+# the strip at the seam; the tangential stencil does not cross the seam, so
+# the agreement is exact: the mismatch is 0 here (vortex at y-fraction 0, 0.02
+# or 0.98, either face).  The check REPORTS it, flags a nonzero value, and
+# counts non-finite ghosts rather than aborting.
 #
 # Three things have to be true for the check to discriminate, and all three
 # are arranged here rather than left to luck:
@@ -25,14 +23,12 @@
 #      passes there -- Acoustic and PMF are uniform along their periodic
 #      direction and pass vacuously.
 #   3. The variation must sit at the PERIODIC SEAM, not merely somewhere in
-#      the domain, since that is where the residual lives.  So
+#      the domain, since that is where a broken fill would show.  So
 #      the vortex is centred on the inflow face at y = 0, straddling the seam.
 #      This exercises the INFLOW face; run again with prob.centre = 1.0 0.0 to
 #      put the vortex on the outflow corner and exercise the other face.
 #      prob.H wraps the vortex across the periodic y, so the initial condition
-#      is periodic.  It has to be: the fill reads across the seam, so an
-#      initial jump there would show up as a ~2e-2 mismatch that has nothing
-#      to do with the fill.
+#      is periodic and the variation is the vortex's, not a jump at the seam.
 #
 # The transverse terms read a tangential stencil of their own, and it is only
 # assembled when beta < 1, so beta is set away from its default here.  With

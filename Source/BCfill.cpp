@@ -1,4 +1,5 @@
 #include <limits>
+#include <string>
 #include <memory>
 
 #include <AMReX_FArrayBox.H>
@@ -9,6 +10,7 @@
 #include <AMReX_Loop.H>
 #ifdef AMREX_USE_EB
 #include <AMReX_EB2.H>
+#include <AMReX_FillPatchUtil.H>
 #endif
 
 #include "PeleC.H"
@@ -797,8 +799,39 @@ pc_nullfill(
 }
 
 void
+PeleC::nscbc_check_nesting() const
+{
+  const int pad = nscbc_border_pad();
+  if ((pad == 0) || (level < 2)) {
+    return;
+  }
+  // The advance fills Sborder through the FillPatcher, which aborts on
+  // levels above 1 unless the coarse data under the whole fill width lies
+  // inside the next-coarser level.  The pad widens that fill by one layer,
+  // so a blocking factor that suffices without transverse terms may not
+  // suffice with them: say so now, not in the middle of the first step.
+  const int ng = numGrow() + nGrowF + pad;
+  const amrex::StateDescriptor& desc = desc_lst[State_Type];
+  const amrex::IndexType ixt = amrex::IndexType::TheCellType();
+  if (!amrex::ProperlyNested(
+        crse_ratio, parent->blockingFactor(level), ng, ixt, desc.interp(0))) {
+    const amrex::IntVect bf =
+      amrex::AmrLevel::ProperBlockingFactor(*this, ng, ixt, desc, 0);
+    amrex::Abort(
+      "NSCBC: with pelec.bc_nscbc_beta < 1 the advance fills one extra ghost "
+      "layer (" +
+      std::to_string(ng) + " in all), and level " + std::to_string(level) +
+      " is then not properly nested in level " + std::to_string(level - 1) +
+      ".  Increase amr.blocking_factor to at least " +
+      std::to_string(bf.max()) +
+      ", reduce amr.max_level, or use bc_nscbc_beta = 1.");
+  }
+}
+
+void
 PeleC::nscbc_check_fine_faces() const
 {
+  nscbc_check_nesting();
   if (!bc_nscbc || level == 0) {
     return;
   }

@@ -17,6 +17,7 @@ Usage: exit_metrics.py rundir [rundir ...]
 Needs fielddump (Verification/NSCBCFields) on PATH or in FIELDDUMP.
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -73,8 +74,10 @@ def fields(plt, scratch):
 
 def main():
     for d in sys.argv[1:]:
-        plts = sorted(p for p in os.listdir(d)
-                      if p.startswith("plt") and os.path.isdir(f"{d}/{p}"))
+        plts = sorted((p for p in os.listdir(d)
+                       if re.fullmatch(r"plt\d+", p)
+                       and os.path.isdir(f"{d}/{p}")),
+                      key=lambda p: int(p[3:]))
         name = os.path.basename(os.path.normpath(d))
         print(f"\n=== {name}")
         print(f"{'t [s]':>10} {'<p>-pamb':>9} {'max|p-<p>|':>10} "

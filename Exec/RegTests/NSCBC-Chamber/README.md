@@ -100,7 +100,15 @@ production set (identical boundary settings, placement the only difference):
 |---|---|---|---|---|
 | vent, σ = 0.25 | 72.2 | **+37,473** | 3.33 | 674 |
 | vent, σ = 16 | 71.6 | **+6,875** | 14.16 | 504 |
-| plenum (same window) | 72.1 | +1,951 | 0.51 | 184 |
+| plenum (same window) | 72.1 | +1,951 | 0.51 | n/a* |
+
+\*The decay column came from an earlier `chamber_qoi.py` whose ring-down
+detrend was a zero-padded moving mean narrower than the 0.51 kHz period and
+which read plotfiles in name order (plt1xxxxx among plt10xxx). The plenum's
+184 s⁻¹ was an artefact of that; its post-peak window holds only ~1.6
+periods, and the fixed script reports n/a there. The vent λ values (and
+f_ring) predate the fix and need re-measuring; synthetic tests of the old
+detrend put its error on rows like these at up to ~15–25%.
 
 Three phases, three answers. **Buildup**: placement costs nothing — both
 variants drive identical venting (V̇ 72.2 vs 72.1 cm²/s); the plenum's
@@ -175,8 +183,10 @@ charge at *exactly* u = 0 cannot count pure sign-noise, and a zero count
 means no physical backflow.
 
 Cost at dx = 0.0125: 192 × 72 = 13,824 cells, ~168k steps to 8 ms, 2.65 h
-at 6 ranks. Metrics: `chamber_qoi.py --xvent 1.405 --xlo 0.205
---ymask 0.305,0.605` — the mask restricts every chamber reduction to the
+at 6 ranks. Metrics: `chamber_qoi.py runs/box runs/baffle --xvent 1.405
+--xlo 0.205 --ymask 0.305,0.605` (against the duct plenum, `runs/box
+runs/plenum ... --xvent2 1.2` gives the second run its own region) — the
+mask restricts every chamber reduction to the
 cavity interior and drops zeroed EB body cells, which the box needs and the
 duct variants don't.
 

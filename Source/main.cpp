@@ -139,8 +139,10 @@ main(int argc, char* argv[])
       std::make_unique<PeleCAmr>(getLevelBld());
     amrex::AmrLevel::SetEBSupportLevel(
       amrex::EBSupport::full); // need both area and volume fractions
-    amrex::AmrLevel::SetEBMaxGrowCells(
-      PeleC::numGrow() + 1, PeleC::numGrow() + 1, PeleC::numGrow() + 1);
+    // numGrow() + 1 covers Sborder with an explicit LES filter (nGrowF = 1);
+    // the NSCBC pad (bc_nscbc with beta < 1) widens Sborder by one more.
+    const int eb_max_grow = PeleC::numGrow() + 1 + PeleC::nscbc_border_pad();
+    amrex::AmrLevel::SetEBMaxGrowCells(eb_max_grow, eb_max_grow, eb_max_grow);
 
     initialize_EB2(
       amrptr->Geom(PeleC::getEBMaxLevel()), PeleC::getEBMaxLevel(),

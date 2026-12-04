@@ -54,11 +54,13 @@ unanchored sheet is parked on the outflow plane so that half the boundary is
 burnt and half is fresh, with the reaction zone in the boundary cells at the two
 crossings and the flame normal tilted 51° there.
 
-That case answers the question this one raised, and the answer is not the
-expected one: `beta_s` is still not what matters. At a front-crossing outflow
-the dominant error is a ghost-pressure bias driven by the *normal velocity
-gradient*, it is present with chemistry switched off, and `sigma` is the control
-that moves it.
+That case answers the question this one raised. With the reaction source's
+sign corrected, `beta_s = 0` does matter at a front-crossing outflow: it cuts
+the pressure error by 42% at σ = 0.25 and by half at σ = 1, and together with
+`bc_nscbc_extrap_temperature = 1` it brings the error down to the hard-outflow
+level at every σ (`NSCBC-FlameOutflow/README.md`; the DRM variant agrees). An
+earlier conclusion here, that `beta_s` does not matter and `sigma` is the only
+control, was measured with the sign inverted and no longer holds.
 
 ## Two traps this case walked into
 

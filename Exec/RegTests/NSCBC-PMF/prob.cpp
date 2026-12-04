@@ -1,4 +1,6 @@
 #include "prob.H"
+#include <algorithm>
+#include <string>
 
 std::string
 read_pmf_file(std::ifstream& in)
@@ -32,6 +34,12 @@ read_pmf(const std::string& myfile)
   int line_count;
 
   std::ifstream infile(myfile);
+  if (!infile.good()) {
+    // Without this, a missing file hands the quote parser an empty first
+    // line and the run fails with no useful message.  (The original in
+    // Exec/RegTests/PMF has the same trap.)
+    amrex::Abort("read_pmf: cannot open prob.pmf_datafile = " + myfile);
+  }
   const std::string memfile = read_pmf_file(infile);
   infile.close();
   std::istringstream iss(memfile);
@@ -41,14 +49,21 @@ read_pmf(const std::string& myfile)
     amrex::Abort("PMF file variable quotes unbalanced");
   }
   std::getline(iss, secondline);
-  pos1 = 0;
-  pos2 = 0;
-  variable_count = 0;
-  while ((pos1 < firstline.length() - 1) && (pos2 < firstline.length() - 1)) {
-    pos1 = firstline.find('"', pos1);
-    pos2 = firstline.find('"', pos1 + 1);
-    variable_count++;
-    pos1 = pos2 + 1;
+  // One variable per pair of quotes.  (Scanning pair by pair, as the
+  // original reader did, restarts from the beginning of the line when text
+  // such as a trailing "\r" follows the last quote, and never terminates on
+  // an empty line.)
+  variable_count =
+    static_cast<int>(std::count(firstline.begin(), firstline.end(), '"') / 2);
+  // The header is X, T, u, rho and the species; pmf() writes the
+  // pmf_M = variable_count - 1 values after X into a fixed-size array
+  // (NUM_SPECIES + 4 slots), so a file for another mechanism would overrun it.
+  if (variable_count != NUM_SPECIES + 4) {
+    amrex::Abort(
+      "read_pmf: " + myfile + " has " + std::to_string(variable_count) +
+      " variables, expected NUM_SPECIES + 4 = " +
+      std::to_string(NUM_SPECIES + 4) +
+      " (is it for this build's chemistry mechanism?)");
   }
 
   pos1 = 0;
@@ -157,13 +172,15 @@ init_bc()
 
   PeleC::h_prob_parm_device->fuel_state[URHO] = rho;
   PeleC::h_prob_parm_device->fuel_state[UMX] = 0.0;
-  PeleC::h_prob_parm_device->fuel_state[UMY] = rho * vt;
+  PeleC::h_prob_parm_device->fuel_state[UMY] = 0.0;
   PeleC::h_prob_parm_device->fuel_state[UMZ] = 0.0;
+  // The flame normal is the last direction (prob.H).
+  PeleC::h_prob_parm_device->fuel_state[UMX + AMREX_SPACEDIM - 1] = rho * vt;
   PeleC::h_prob_parm_device->fuel_state[UEINT] = rho * e;
   PeleC::h_prob_parm_device->fuel_state[UEDEN] = rho * (e + ek);
   PeleC::h_prob_parm_device->fuel_state[UTEMP] = T;
   for (int n = 0; n < NUM_SPECIES; n++) {
-    PeleC::h_prob_parm_device->fuel_state[UFS + n - 1] = rho * massfrac[n];
+    PeleC::h_prob_parm_device->fuel_state[UFS + n] = rho * massfrac[n];
   }
 }
 

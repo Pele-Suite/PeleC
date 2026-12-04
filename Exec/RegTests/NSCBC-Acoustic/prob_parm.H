@@ -15,7 +15,9 @@ struct ProbParmDevice
 
   // 0 = PLANAR pulse running along +x into a single characteristic face.
   //     The historical configuration; keeps its regression gold.
-  // 1 = RADIAL pulse at the box centre, every face characteristic.  The pulse
+  // 1 = RADIAL pulse at x0 (set prob.x0 = 0.5 0.5 [0.5] for the box centre,
+  //     as nscbc-acoustic-3d-radial.inp does; the default x0 below is the
+  //     planar pulse's), every face characteristic.  The pulse
   //     reaches the faces at normal incidence, the edges at 45 degrees and the
   //     corners at the body diagonal, all in one run, which is what makes it
   //     the test of corner and edge ownership rather than of the 1-D algebra.

@@ -12,6 +12,23 @@ boundary normal.
 ./PeleC2d.gnu.ex nscbc-flameoutflow.inp pelec.bc_nscbc_sigma=16.0   # see below
 ```
 
+For the measured table below every run, reference included, stops at the
+comparison time (the final plotfile is written at exactly `stop_time`) with
+the hard-Dirichlet inlet, each into its own directory; a table row adds its
+σ, eT and β_s to the test-run line:
+
+```sh
+COMMON="stop_time=2.4e-5 prob.nscbc_inflow=0 pelec.bc_nscbc_beta=0.5"
+./PeleC2d.gnu.ex nscbc-flameoutflow.inp $COMMON amr.plot_file=runs/sigma1/plt
+./PeleC2d.gnu.ex nscbc-flameoutflow.inp $COMMON amr.plot_file=runs/sigma16/plt \
+    pelec.bc_nscbc_sigma=16.0 pelec.bc_nscbc_extrap_temperature=1
+# shielded reference: outflow 2.4 cm downstream, same dx, sheet still at x = 0.6
+# (prob.sheet_x is a fraction of ProbHi - ProbLo: 0.2 x 3.0 = 0.6)
+./PeleC2d.gnu.ex nscbc-flameoutflow.inp $COMMON amr.plot_file=runs/ref/plt \
+    geometry.prob_hi="3.0 0.4" amr.n_cell="480 64" prob.sheet_x=0.2
+./measure.py --ref runs/ref runs/sigma1 runs/sigma16 --fielddump .../fielddump
+```
+
 The stream carries the sheet downstream at U − S_L = S_L, so nothing anchors it
 and nothing has to be held in place. It is the configuration
 `NSCBC-PMF/README.md` says is needed and cannot provide: a live heat-release
@@ -49,7 +66,9 @@ The protocol that works:
   hard Dirichlet and the characteristic treatment is on the outflow alone, so
   the length-dependent inflow rate cannot contaminate anything.
 * The reference puts its outflow at x = 3.0, i.e. 2.4 cm downstream of the test
-  outflow. In burnt gas at c ≈ 8.6×10⁴ cm/s nothing from it can reach x < 0.6
+  outflow, and keeps the sheet where the test run has it with
+  `prob.sheet_x = 0.2` (`sheet_x` is a fraction of the domain length, so the
+  default 1.0 would put the reference's flame at x = 3.0). In burnt gas at c ≈ 8.6×10⁴ cm/s nothing from it can reach x < 0.6
   before t = 2.8×10⁻⁵ s. Runs stop at 2.4×10⁻⁵ s.
 * Up to that time the reference restricted to x < 0.6 **is** the exact solution
   of the test problem: identical grid, identical scheme, identical inlet, and
@@ -59,7 +78,8 @@ The protocol that works:
   be subtracted. Getting this wrong was the earlier mistake that made a hard
   Dirichlet outflow look better than it is.
 
-`measure.py` implements it.
+`measure.py` implements it, and refuses a run or reference whose nearest
+plotfile is more than 2% away from `--time` (default 2.4×10⁻⁵ s).
 
 ## What it measures
 
@@ -227,7 +247,7 @@ wisdom into a number. If you must put one there:
 * Leave `bc_nscbc_order = 2`.
 * Read the `NSCBC fallbacks` line (printed at least every 100 coarse steps
   and at the end of the run, only when something counted).
-  A `reaction source dropped` or `transverse dropped` count means a dial is
+  A `source dropped` or `transverse dropped` count means a dial is
   silently doing nothing.
 
 ## Traps
@@ -374,11 +394,9 @@ window), and after the exit the exact solution is known outright: a uniform
 fresh stream at (U, p_amb, T_in). `exit_metrics.py` tracks both.
 
 All characteristic rows below: β = 0.5, order 2, `extrap_temperature = 1`
-unless marked bare, `extrap_material = 0` — NOTE: the inp defaults
-`extrap_material = 1` (the case's comment argues the bound is accurate at
-40 S_L), so table rows must pass `pelec.bc_nscbc_extrap_material=0`
-explicitly; with eM = 1 the transit over-vents catastrophically (front
-expelled by 1.1×10⁻⁴ with a −0.37 atm excursion) in EVERY configuration,
+unless marked bare, `extrap_material = 0` (the shipped
+`nscbc-flameexit.inp` setting); with eM = 1 the transit over-vents
+catastrophically (front expelled by 1.1×10⁻⁴ with a −0.37 atm excursion) in EVERY configuration,
 which is the known eM-transit failure, not a boundary ranking. Re-measured
 after the unified reversal closure (C13-gated), with the shipped (clamped)
 tangential stencil. The recipe row reproduces **to the digit** (+2422 /

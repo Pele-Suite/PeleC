@@ -34,14 +34,15 @@ struct ProbParmDevice
   amrex::Real vortex_radius = 0.075;
 
   // Pulse: amplitude relative to p_amb, and width as a fraction of the
-  // domain half-width.
+  // domain width (Lbox[0]).
   amrex::Real pulse_amp = 1.0e-3;
   amrex::Real pulse_width = 0.06;
 
   // Centre of the vortex / pulse, as a fraction of the domain in each
-  // direction.  The COVO default sits upstream so the vortex has room to
-  // convect; the pulse default is the domain centre so the wave reaches all
-  // four faces at once, including the corners.
+  // direction.  The default sits upstream so the vortex has room to
+  // convect; it is shared by the pulse (probtype 1), which belongs at the
+  // domain centre (prob.centre = 0.5 0.5, as nscbc-pulse2d.inp sets) so the
+  // wave reaches all four faces at once, including the corners.
   amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> centre = {0.25, 0.5};
 
   // Filled by amrex_probinit from geometry.prob_lo/hi.

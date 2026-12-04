@@ -249,8 +249,11 @@ PeleC::getSmagorinskyLESTerm(
   const int ngrow = 1;
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx = geom.CellSizeArray();
 
-  amrex::MultiFab S(grids, dmap, NVAR, ngrow, amrex::MFInfo(), Factory());
-  FillPatch(*this, S, ngrow, time, State_Type, 0, NVAR);
+  // The NSCBC pad keeps the one-sided outer row of the characteristic fill
+  // out of the stencil (see PeleC::nscbc_border_pad).
+  const int ngrow_fill = ngrow + nscbc_border_pad();
+  amrex::MultiFab S(grids, dmap, NVAR, ngrow_fill, amrex::MFInfo(), Factory());
+  FillPatch(*this, S, ngrow_fill, time, State_Type, 0, NVAR);
 
   auto const& fact =
     dynamic_cast<amrex::EBFArrayBoxFactory const&>(S.Factory());
@@ -386,10 +389,10 @@ PeleC::getDynamicSmagorinskyLESTerm(
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx = geom.CellSizeArray();
 
   // 1. Get state variable data
-  amrex::MultiFab S(
-    grids, dmap, NVAR, nGrowD + nGrowC + nGrowT + 1, amrex::MFInfo(),
-    Factory());
-  FillPatch(*this, S, nGrowD + nGrowC + nGrowT + 1, time, State_Type, 0, NVAR);
+  // Plus the NSCBC pad (see PeleC::nscbc_border_pad).
+  const int ngrow_fill = nGrowD + nGrowC + nGrowT + 1 + nscbc_border_pad();
+  amrex::MultiFab S(grids, dmap, NVAR, ngrow_fill, amrex::MFInfo(), Factory());
+  FillPatch(*this, S, ngrow_fill, time, State_Type, 0, NVAR);
   LES_Coeffs.setVal(0.0);
 
   auto const& fact =
@@ -637,8 +640,11 @@ PeleC::getWALELESTerm(
   const int ngrow = 1;
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx = geom.CellSizeArray();
 
-  amrex::MultiFab S(grids, dmap, NVAR, ngrow, amrex::MFInfo(), Factory());
-  FillPatch(*this, S, ngrow, time, State_Type, 0, NVAR);
+  // The NSCBC pad keeps the one-sided outer row of the characteristic fill
+  // out of the stencil (see PeleC::nscbc_border_pad).
+  const int ngrow_fill = ngrow + nscbc_border_pad();
+  amrex::MultiFab S(grids, dmap, NVAR, ngrow_fill, amrex::MFInfo(), Factory());
+  FillPatch(*this, S, ngrow_fill, time, State_Type, 0, NVAR);
 
   auto const& fact =
     dynamic_cast<amrex::EBFArrayBoxFactory const&>(S.Factory());
@@ -744,8 +750,11 @@ PeleC::getVremanLESTerm(
   const int ngrow = 1;
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx = geom.CellSizeArray();
 
-  amrex::MultiFab S(grids, dmap, NVAR, ngrow, amrex::MFInfo(), Factory());
-  FillPatch(*this, S, ngrow, time, State_Type, 0, NVAR);
+  // The NSCBC pad keeps the one-sided outer row of the characteristic fill
+  // out of the stencil (see PeleC::nscbc_border_pad).
+  const int ngrow_fill = ngrow + nscbc_border_pad();
+  amrex::MultiFab S(grids, dmap, NVAR, ngrow_fill, amrex::MFInfo(), Factory());
+  FillPatch(*this, S, ngrow_fill, time, State_Type, 0, NVAR);
 
   auto const& fact =
     dynamic_cast<amrex::EBFArrayBoxFactory const&>(S.Factory());

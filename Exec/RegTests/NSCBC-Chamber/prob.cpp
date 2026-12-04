@@ -1,4 +1,6 @@
 #include "prob.H"
+#include <algorithm>
+#include <string>
 
 #include <AMReX_EB2_IF_Box.H>
 #include <AMReX_EB2_IF_Union.H>
@@ -126,14 +128,21 @@ read_pmf(const std::string& myfile)
     amrex::Abort("PMF file variable quotes unbalanced");
   }
   std::getline(iss, secondline);
-  pos1 = 0;
-  pos2 = 0;
-  variable_count = 0;
-  while ((pos1 < firstline.length() - 1) && (pos2 < firstline.length() - 1)) {
-    pos1 = firstline.find('"', pos1);
-    pos2 = firstline.find('"', pos1 + 1);
-    variable_count++;
-    pos1 = pos2 + 1;
+  // One variable per pair of quotes.  (Scanning pair by pair, as the
+  // original reader did, restarts from the beginning of the line when text
+  // such as a trailing "\r" follows the last quote, and never terminates on
+  // an empty line.)
+  variable_count =
+    static_cast<int>(std::count(firstline.begin(), firstline.end(), '"') / 2);
+  // The header is X, T, u, rho and the species; pmf() writes the
+  // pmf_M = variable_count - 1 values after X into a fixed-size array
+  // (NUM_SPECIES + 4 slots), so a file for another mechanism would overrun it.
+  if (variable_count != NUM_SPECIES + 4) {
+    amrex::Abort(
+      "read_pmf: " + myfile + " has " + std::to_string(variable_count) +
+      " variables, expected NUM_SPECIES + 4 = " +
+      std::to_string(NUM_SPECIES + 4) +
+      " (is it for this build's chemistry mechanism?)");
   }
 
   pos1 = 0;

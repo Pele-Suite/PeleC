@@ -13,6 +13,7 @@ the post-peak ringing.  Needs fielddump (Verification/NSCBCFields) on PATH or
 via FIELDDUMP.
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -45,9 +46,13 @@ def main():
     args = [a for a in argv if not a.startswith("--")]
     with tempfile.TemporaryDirectory() as scratch:
         for d in args:
-            plts = sorted(p for p in os.listdir(d)
-                          if p.startswith("plt")
-                          and os.path.isdir(os.path.join(d, p)))
+            # plt<digits> only (skips plt*.old.* debris), in step order:
+            # plt100000 sorts after plt99975, not among plt10xxx
+            plts = sorted((p for p in os.listdir(d)
+                           if re.fullmatch(r"plt\d+", p)
+                           and os.path.isdir(os.path.join(d, p))),
+                          key=lambda p: int(p[3:]))
+            y_fresh = 0.0
             print(f"\n=== {d}  (vent plane at x = {xvent})")
             print(f"{'t [s]':>10} {'dp_closed':>10} {'dp_mean':>9} "
                   f"{'burnt frac':>10} {'Vdot_vent [cm^2/s]':>18}")
@@ -60,7 +65,9 @@ def main():
                 nx_ch = int(round((xvent - xlo) / dx))   # chamber columns
                 iv = min(nx_ch, pr.shape[1]) - 1         # vent-plane column
                 y_h2 = rH2 / rho
-                y_fresh = y_h2[:, :nx_ch].max()
+                # fresh reference carried from plt00000, so a burnt-out
+                # chamber stays burnt instead of re-normalising to residue
+                y_fresh = max(y_fresh, y_h2[:, :nx_ch].max())
                 c = 1.0 - y_h2[:, :nx_ch] / max(y_fresh, 1e-30)
                 print(f"{t:10.4e} {pr[:, :nx_ch//10 + 1].mean() - PAMB:10.1f} "
                       f"{pr[:, :nx_ch].mean() - PAMB:9.1f} "

@@ -1,9 +1,10 @@
-# NSCBC-FlameOutflow: a wrinkled, unanchored premixed flame sheet straddling a
+# NSCBC-FlameOutflow-DRM: the NSCBC-FlameOutflow case with CH4/air (drm19)
+# chemistry: a wrinkled, unanchored premixed flame sheet straddling a
 # subsonic characteristic outflow.  See README.md.
 #
-# Streamwise x, transverse y (periodic).  phi = 0.4 H2/air at 1 atm, 298 K,
-# S_L = 22.8 cm/s, thermal thickness ~0.07 cm.  dx = 0.00625 cm puts ~11 cells
-# through the reaction zone.  The stream runs at U = 2 S_L so the sheet drifts
+# Streamwise x, transverse y (periodic).  phi = 0.75 CH4/air at 1 atm, 300 K,
+# S_L = 25.4 cm/s, thermal thickness ~0.053 cm.  dx = 0.00625 cm puts ~8.5
+# cells through it.  The stream runs at U = 2 S_L so the sheet drifts
 # downstream and needs no anchor.
 #
 # The mean sheet position sits exactly on the outflow plane (sheet_x = 1.0),
@@ -24,7 +25,8 @@ pelec.lo_bc = "UserBC" "Interior"
 pelec.hi_bc = "UserBC" "Interior"
 
 # L_ref is the domain length, 0.6 cm.  At the burnt sound speed (~8.6e4 cm/s)
-# sigma = 1 gives tau_relax = 7e-6 s, so stop_time is ~8 relaxation times.
+# sigma = 1 gives tau_relax = 7e-6 s, so stop_time = 1.5e-5 is ~2 relaxation
+# times (the README's measurement time).
 pelec.bc_nscbc         = 1
 pelec.bc_nscbc_sigma   = 1.0
 pelec.bc_nscbc_relax_u = 2.0
