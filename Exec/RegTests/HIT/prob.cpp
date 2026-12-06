@@ -76,8 +76,7 @@ amrex_probinit(
   std::ofstream ofs("ic.txt", std::ofstream::out);
   amrex::Print(ofs)
     << "lambda0, k0, rho0, urms0, tau, p0, T0, gamma, mu, k, c_s0, Reynolds, "
-       "Mach, Prandtl, u0, v0, w0, forcing"
-    << std::endl;
+       "Mach, Prandtl, u0, v0, w0, forcing\n";
   amrex::Print(ofs).SetPrecision(17)
     << PeleC::h_prob_parm_device->lambda0 << ","
     << PeleC::h_prob_parm_device->k0 << "," << PeleC::h_prob_parm_device->rho0
@@ -90,7 +89,7 @@ amrex_probinit(
     << PeleC::h_prob_parm_device->prandtl << ","
     << PeleC::h_prob_parm_device->forcing_u0 << ","
     << PeleC::h_prob_parm_device->forcing_v0 << ","
-    << PeleC::h_prob_parm_device->forcing_w0 << std::endl;
+    << PeleC::h_prob_parm_device->forcing_w0 << '\n';
   ofs.close();
 
   // Load velocity fields from file. Assume data set ordered in Fortran
@@ -101,8 +100,7 @@ amrex_probinit(
   // than our domain size, the cube will be repeated throughout the
   // domain (hence the mod operations in the interpolation).
   if (PeleC::h_prob_parm_device->restart) {
-    amrex::Print() << "Skipping input file reading and assuming restart."
-                   << std::endl;
+    amrex::Print() << "Skipping input file reading and assuming restart.\n";
   } else {
 #ifdef AMREX_USE_FLOAT
     amrex::Abort("HIT cannot run in single precision at the moment.");

@@ -120,20 +120,6 @@ bool PeleC::use_typical_vals_chem_usr = false;
 int PeleC::reset_typical_vals_int = 10;
 amrex::Vector<amrex::Real> PeleC::typical_values_chem_usr;
 
-static bool eb_initialized = false;
-
-bool
-ebInitialized()
-{
-  return eb_initialized;
-}
-
-void
-ebInitialized(bool eb_init_val)
-{
-  eb_initialized = eb_init_val;
-}
-
 int
 PeleC::getEBMaxLevel()
 {
@@ -517,8 +503,7 @@ PeleC::read_params()
     amrex::Error("Invalid CFL factor; must be between zero and one.");
   }
   if (do_hydro && do_mol && (cfl > 0.3)) {
-    amrex::Print() << "WARNING -- CFL should be <= 0.3 when using MOL hydro."
-                   << std::endl;
+    amrex::Print() << "WARNING -- CFL should be <= 0.3 when using MOL hydro.\n";
   }
 
   if ((do_les || use_explicit_filter) && (AMREX_SPACEDIM != 3)) {
@@ -567,8 +552,7 @@ PeleC::read_params()
   // add it in trans_3d
   if (ppm_type == 0 && ppm_trace_sources) {
     amrex::Print()
-      << "WARNING: ppm_trace_sources = 1 not implemented for ppm_type = 0"
-      << std::endl;
+      << "WARNING: ppm_trace_sources = 1 not implemented for ppm_type = 0\n";
     ppm_trace_sources = false;
     pp.add("ppm_trace_sources", ppm_trace_sources);
   }
@@ -840,7 +824,7 @@ PeleC::initData()
 #endif
 
   if (verbose != 0) {
-    amrex::Print() << "Initializing the data at level " << level << std::endl;
+    amrex::Print() << "Initializing the data at level " << level << '\n';
   }
 
   get_new_data(Reactions_Type).setVal(0.0);
@@ -881,8 +865,7 @@ PeleC::initData()
 #endif
 
   if (verbose != 0) {
-    amrex::Print() << "Done initializing level " << level << " data "
-                   << std::endl;
+    amrex::Print() << "Done initializing level " << level << " data \n";
   }
 }
 
@@ -1105,7 +1088,7 @@ PeleC::estTimeStep(amrex::Real /*dt_old*/)
 
     if (verbose != 0) {
       amrex::Print() << "...estimated hydro-limited timestep at level " << level
-                     << ": " << estdt_hydro << std::endl;
+                     << ": " << estdt_hydro << '\n';
     }
 
     // Determine if this is more restrictive than the maximum timestep limiting
@@ -1516,21 +1499,19 @@ PeleC::okToContinue()
     test = 0;
 
     amrex::Print()
-      << " Signalling a stop of the run due to signalStopJob = true."
-      << std::endl;
+      << " Signalling a stop of the run due to signalStopJob = true.\n";
   } else if (parent->dtLevel(0) < dt_cutoff) {
     test = 0;
 
-    amrex::Print() << " Signalling a stop of the run because dt < dt_cutoff."
-                   << std::endl;
+    amrex::Print() << " Signalling a stop of the run because dt < dt_cutoff.\n";
   }
 
   if (
     get_new_data(State_Type).contains_nan() ||
     get_new_data(State_Type).contains_inf()) {
     test = 0;
-    amrex::Print() << " Signalling a stop because NaNs detected in the Solution"
-                   << std::endl;
+    amrex::Print()
+      << " Signalling a stop because NaNs detected in the Solution\n";
   }
 
   return test;
@@ -1629,7 +1610,7 @@ PeleC::reflux()
     amrex::ParallelDescriptor::ReduceRealMax(end, IOProc);
 
     amrex::Print() << "PeleC::reflux() at level " << level
-                   << " : time = " << end << std::endl;
+                   << " : time = " << end << '\n';
   }
 }
 
@@ -2160,8 +2141,7 @@ PeleC::init_reactor()
   reactor = pele::physics::reactions::ReactorBase::create(chem_integrator);
   if (do_react && (chem_integrator == "ReactorNull")) {
     amrex::Print() << "WARNING: turning on reactions while using ReactorNull. "
-                      "Make sure this is intended."
-                   << std::endl;
+                      "Make sure this is intended.\n";
   }
   reactor->init(1, 1);
 }
@@ -2192,13 +2172,13 @@ PeleC::init_les()
     LES_Coeffs.setVal(PrT, comp_PrT, 1, LES_Coeffs.nGrow());
   }
 
-  amrex::Print() << "WARNING: LES with Fuego assumes Cp is a weak function of T"
-                 << std::endl;
+  amrex::Print()
+    << "WARNING: LES with Fuego assumes Cp is a weak function of T\n";
 #if NUM_SPECIES > 2
   amrex::Abort("LES is not supported for multi-component systems");
 #elif NUM_SPECIES == 2
-  amrex::Print() << "WARNING: LES is not supported for multi-component systems"
-                 << std::endl;
+  amrex::Print()
+    << "WARNING: LES is not supported for multi-component systems\n";
 #endif
   if (
     std::is_same_v<
@@ -2386,7 +2366,7 @@ PeleC::init_mms()
 {
   if (!mms_initialized) {
     if (verbose && amrex::ParallelDescriptor::IOProcessor()) {
-      amrex::Print() << "Initializing MMS" << std::endl;
+      amrex::Print() << "Initializing MMS\n";
     }
 // Shut of FPE for MASA initialization because it has FPEs
 #ifdef PELE_ENABLE_FPE_TRAP
@@ -2481,7 +2461,7 @@ PeleC::reset_internal_energy(amrex::MultiFab& S_new, int ng)
     amrex::ParallelDescriptor::ReduceRealSum(sum);
     if (amrex::ParallelDescriptor::IOProcessor() && std::abs(sum - sum0) > 0) {
       amrex::Print() << "(rho E) added from reset terms                 : "
-                     << sum - sum0 << " out of " << sum0 << std::endl;
+                     << sum - sum0 << " out of " << sum0 << '\n';
     }
   }
 #endif

@@ -264,7 +264,7 @@ PeleC::checkPoint(
       FullPathPeleCHeaderFile += "/PeleCHeader";
       PeleCHeaderFile.open(FullPathPeleCHeaderFile.c_str(), std::ios::out);
 
-      PeleCHeaderFile << "Checkpoint version: " << current_version << std::endl;
+      PeleCHeaderFile << "Checkpoint version: " << current_version << '\n';
       PeleCHeaderFile.close();
     }
 
@@ -484,7 +484,7 @@ PeleC::writeJobInfo(const std::string& dir)
   struct tm localtm;
   localtime_r(&now, &localtm);
   strftime(time_buffer, sizeof(time_buffer), "%b %d %Y %H:%M:%S", &localtm);
-  jobInfoFile << "output data / time: " << time_buffer << std::endl;
+  jobInfoFile << "output data / time: " << time_buffer << '\n';
 
   std::string currentDir = amrex::FileSystem::CurrentPath();
   jobInfoFile << "output dir:         " << currentDir << "\n";
@@ -695,65 +695,65 @@ PeleC::writeBuildInfo(std::ostream& os)
   int nfit;
   CKINDX(mm, kk, ii, nfit);
   os << std::setw(40) << std::left << "Number elements from chem cpp : " << mm
-     << std::endl;
+     << '\n';
   os << std::setw(40) << std::left << "Number species from chem cpp : " << kk
-     << std::endl;
+     << '\n';
   os << std::setw(40) << std::left << "Number reactions from chem cpp : " << ii
-     << std::endl;
+     << '\n';
 
   os << "\n";
   os << " PeleC Defines: \n";
 #ifdef AMREX_USE_OMP
-  os << std::setw(35) << std::left << "AMREX_USE_OMP " << std::setw(6) << "ON"
-     << std::endl;
+  os << std::setw(35) << std::left << "AMREX_USE_OMP " << std::setw(6)
+     << "ON\n";
 #else
-  os << std::setw(35) << std::left << "AMREX_USE_OMP " << std::setw(6) << "OFF"
-     << std::endl;
+  os << std::setw(35) << std::left << "AMREX_USE_OMP " << std::setw(6)
+     << "OFF\n";
 #endif
 
 #ifdef MPI_VERSION
   os << std::setw(35) << std::left << "MPI_VERSION " << std::setw(6)
-     << MPI_VERSION << std::endl;
+     << MPI_VERSION << '\n';
 #else
   os << std::setw(35) << std::left << "MPI_VERSION " << std::setw(6)
-     << "UNDEFINED" << std::endl;
+     << "UNDEFINED\n";
 #endif
 
 #ifdef MPI_SUBVERSION
   os << std::setw(35) << std::left << "MPI_SUBVERSION " << std::setw(6)
-     << MPI_SUBVERSION << std::endl;
+     << MPI_SUBVERSION << '\n';
 #else
   os << std::setw(35) << std::left << "MPI_SUBVERSION " << std::setw(6)
-     << "UNDEFINED" << std::endl;
+     << "UNDEFINED\n";
 #endif
 
-  os << std::setw(35) << std::left << "NUM_ADV=" << NUM_ADV << std::endl;
+  os << std::setw(35) << std::left << "NUM_ADV=" << NUM_ADV << '\n';
 
-  os << std::setw(35) << std::left << "NUM_AUX=" << NUM_AUX << std::endl;
+  os << std::setw(35) << std::left << "NUM_AUX=" << NUM_AUX << '\n';
 
-  os << std::setw(35) << std::left << "NUM_LIN=" << NUM_LIN << std::endl;
+  os << std::setw(35) << std::left << "NUM_LIN=" << NUM_LIN << '\n';
 
 #ifdef PELE_USE_MASA
-  os << std::setw(35) << std::left << "PELE_USE_MASA " << std::setw(6) << "ON"
-     << std::endl;
+  os << std::setw(35) << std::left << "PELE_USE_MASA " << std::setw(6)
+     << "ON\n";
 #else
-  os << std::setw(35) << std::left << "PELE_USE_MASA " << std::setw(6) << "OFF"
-     << std::endl;
+  os << std::setw(35) << std::left << "PELE_USE_MASA " << std::setw(6)
+     << "OFF\n";
 #endif
 
 #ifdef PELE_USE_SPRAY
-  os << std::setw(35) << std::left << "PELE_USE_SPRAY " << std::setw(6) << "ON"
-     << std::endl;
+  os << std::setw(35) << std::left << "PELE_USE_SPRAY " << std::setw(6)
+     << "ON\n";
 #else
-  os << std::setw(35) << std::left << "PELE_USE_SPRAY " << std::setw(6) << "OFF"
-     << std::endl;
+  os << std::setw(35) << std::left << "PELE_USE_SPRAY " << std::setw(6)
+     << "OFF\n";
 #endif
 #ifdef PELE_USE_SOOT
-  os << std::setw(35) << std::left << "PELE_USE_SOOT " << std::setw(6) << "ON"
-     << std::endl;
+  os << std::setw(35) << std::left << "PELE_USE_SOOT " << std::setw(6)
+     << "ON\n";
 #else
-  os << std::setw(35) << std::left << "PELE_USE_SOOT " << std::setw(6) << "OFF"
-     << std::endl;
+  os << std::setw(35) << std::left << "PELE_USE_SOOT " << std::setw(6)
+     << "OFF\n";
 #endif
 
   os << "\n\n";
@@ -772,7 +772,7 @@ PeleC::initLevelDataFromPlt(
   }
 
   amrex::Print() << "Using data (rho, u, T, Y) from pltfile " << dataPltFile
-                 << std::endl;
+                 << '\n';
   pele::physics::pltfilemanager::PltFileManager pltData(dataPltFile);
   const auto plt_vars = pltData.getVariableList();
 

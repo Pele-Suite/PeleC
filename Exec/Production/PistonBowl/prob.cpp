@@ -237,8 +237,8 @@ amrex_probinit(
   ppin.query("turb_inflow_type", PeleC::h_prob_parm_device->turb_inflow_type);
 
   if (not PeleC::h_prob_parm_device->hitIC) {
-    amrex::Print() << "Skipping HIT IC input file reading and assuming restart."
-                   << std::endl;
+    amrex::Print()
+      << "Skipping HIT IC input file reading and assuming restart.\n";
   } else {
     const size_t nx = PeleC::h_prob_parm_device->inres;
     const size_t ny = PeleC::h_prob_parm_device->inres;

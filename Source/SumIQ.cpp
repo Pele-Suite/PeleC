@@ -92,7 +92,7 @@ PeleC::sum_integrated_quantities()
             data_log1 << std::setw(datwidth) << "         rho_E";
             data_log1 << std::setw(datwidth) << "     fuel_prod";
             data_log1 << std::setw(datwidth) << "          temp";
-            data_log1 << std::endl;
+            data_log1 << '\n' << std::flush;
           }
 
           // Write the quantities at this time
@@ -116,7 +116,7 @@ PeleC::sum_integrated_quantities()
                     << fuel_prod;
           data_log1 << std::setw(datwidth) << std::setprecision(datprecision)
                     << temp;
-          data_log1 << std::endl;
+          data_log1 << '\n' << std::flush;
         }
       }
     }
@@ -226,7 +226,7 @@ PeleC::monitor_extrema()
 
     if (amrex::ParallelDescriptor::IOProcessor()) {
 
-      amrex::Print() << std::endl;
+      amrex::Print() << '\n';
       for (int ii = 0; ii < nextrema; ++ii) {
         const int datwidth = 15;
         const int datwidth_txt = 10;
@@ -236,8 +236,7 @@ PeleC::monitor_extrema()
                        << "  MIN = " << std::setw(datwidth)
                        << std::setprecision(datprecision) << minima[ii]
                        << "  MAX = " << std::setw(datwidth)
-                       << std::setprecision(datprecision) << maxima[ii]
-                       << std::endl;
+                       << std::setprecision(datprecision) << maxima[ii] << '\n';
       }
 
       const int log_index = find_datalog_index("extremalog");
@@ -253,7 +252,7 @@ PeleC::monitor_extrema()
               data_log1 << std::setw(datwidth - 4) << extrema_vars[ii]
                         << "-max";
             }
-            data_log1 << std::endl;
+            data_log1 << '\n' << std::flush;
           }
 
           // Write the quantities at this time
@@ -265,7 +264,7 @@ PeleC::monitor_extrema()
             data_log1 << std::setw(datwidth) << std::setprecision(datprecision)
                       << maxima[ii];
           }
-          data_log1 << std::endl;
+          data_log1 << '\n' << std::flush;
         }
       }
     }

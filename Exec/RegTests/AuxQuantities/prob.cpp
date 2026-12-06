@@ -63,7 +63,7 @@ amrex_probinit(
   PeleC::trans_parms.sync_to_device();
 
   // Output IC
-  amrex::Print() << "\nGenerate ic.txt" << std::endl;
+  amrex::Print() << "\nGenerate ic.txt\n";
   std::ofstream ofs("ic.txt", std::ofstream::out);
   amrex::Print(ofs)
     << "L = " << L << "\nH = " << H << "\np = " << PeleC::h_prob_parm_device->p
@@ -77,7 +77,7 @@ amrex_probinit(
     << "\nPr = " << PeleC::h_prob_parm_device->Pr << "\nNUM_AUX = " << NUM_AUX
     << "\naux_xy_lo = " << PeleC::h_prob_parm_device->aux_xy_lo
     << "\naux_length = " << PeleC::h_prob_parm_device->aux_length
-    << "\naux_height = " << PeleC::h_prob_parm_device->aux_height << std::endl;
+    << "\naux_height = " << PeleC::h_prob_parm_device->aux_height << '\n';
   ofs.close();
 }
 }

@@ -38,7 +38,7 @@ void
 PeleC::initialize_eb2_structs()
 {
   BL_PROFILE("PeleC::initialize_eb2_structs()");
-  amrex::Print() << "Initializing EB2 structs" << std::endl;
+  amrex::Print() << "Initializing EB2 structs\n";
 
   static_assert(
     std::is_standard_layout_v<EBBndryGeom>,
@@ -73,7 +73,7 @@ PeleC::initialize_eb2_structs()
     amrex::Print() << "Using least-squares stencil for the EB gradient\n";
   } else {
     amrex::Print() << "Unknown or unspecified EB gradient stencil type:" << bgs
-                   << std::endl;
+                   << '\n';
     amrex::Abort();
   }
 
@@ -147,7 +147,7 @@ PeleC::initialize_eb2_structs()
       } else {
         amrex::Print()
           << "Unknown or unspecified boundary gradient stencil type:" << bgs
-          << std::endl;
+          << '\n';
         amrex::Abort();
       }
 
@@ -224,7 +224,7 @@ PeleC::initialize_eb2_structs()
       }
 
     } else {
-      amrex::Print() << "unknown (or multivalued) fab type" << std::endl;
+      amrex::Print() << "unknown (or multivalued) fab type\n";
       amrex::Abort();
     }
   }
@@ -389,7 +389,7 @@ initialize_EB2(
 {
   BL_PROFILE("PeleC::initialize_EB2()");
 
-  amrex::Print() << "Initializing EB2" << std::endl;
+  amrex::Print() << "Initializing EB2\n";
   amrex::ParmParse ppeb2("eb2");
 
   std::string geom_type("all_regular");
@@ -648,7 +648,7 @@ PeleC::extend_signed_distance(
 void
 PeleC::InitialRedistribution(
   const amrex::Real time,
-  const amrex::Vector<amrex::BCRec> bcs,
+  const amrex::Vector<amrex::BCRec>& bcs,
   amrex::MultiFab& S_new)
 {
   BL_PROFILE("PeleC::InitialRedistribution()");
@@ -660,7 +660,7 @@ PeleC::InitialRedistribution(
   }
 
   if (verbose != 0) {
-    amrex::Print() << "Doing initial redistribution... " << std::endl;
+    amrex::Print() << "Doing initial redistribution... \n";
   }
 
   // Initial data are set at new time step

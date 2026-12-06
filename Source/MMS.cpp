@@ -48,14 +48,14 @@ PeleC::fill_mms_source(
 
   if (mms_src_evaluated) {
     if (verbose && amrex::ParallelDescriptor::IOProcessor()) {
-      amrex::Print() << "... Reusing MMS source at time " << time << std::endl;
+      amrex::Print() << "... Reusing MMS source at time " << time << '\n';
     }
     amrex::MultiFab::Copy(mms_src, mms_source, 0, 0, NVAR, ng);
     return;
   }
 
   if (verbose && amrex::ParallelDescriptor::IOProcessor()) {
-    amrex::Print() << "... Computing MMS source at time " << time << std::endl;
+    amrex::Print() << "... Computing MMS source at time " << time << '\n';
   }
 
 #ifdef PELE_USE_MASA

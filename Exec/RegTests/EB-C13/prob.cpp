@@ -40,12 +40,12 @@ amrex_probinit(
 
   // Output IC
   std::ofstream ofs("ic.txt", std::ofstream::out);
-  amrex::Print(ofs) << "mach, rho, p, c_s, T" << std::endl;
+  amrex::Print(ofs) << "mach, rho, p, c_s, T\n";
   amrex::Print(ofs).SetPrecision(17)
     << PeleC::h_prob_parm_device->mach << "," << PeleC::h_prob_parm_device->rho
     << "," << PeleC::h_prob_parm_device->p << ","
     << PeleC::h_prob_parm_device->c_s << "," << PeleC::h_prob_parm_device->T
-    << std::endl;
+    << '\n';
   ofs.close();
 }
 }

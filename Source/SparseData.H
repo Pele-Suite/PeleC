@@ -49,7 +49,7 @@ public:
     const SparseData& thdlocal,
     int comp,
     int ncomp,
-    const amrex::Gpu::DeviceVector<int> mask);
+    const amrex::Gpu::DeviceVector<int>& mask);
 
   int numPts() const { return m_region_size; }
 
@@ -68,7 +68,7 @@ SparseData<T, Cell>::SparseData(
   const amrex::Gpu::DeviceVector<Cell>& _region, int _nComp)
 {
   define(_region, _nComp);
-  amrex::Print() << "Init SparseData with ncomp = " << _nComp << std::endl;
+  amrex::Print() << "Init SparseData with ncomp = " << _nComp << '\n';
 }
 
 template <class T, class Cell>
@@ -121,7 +121,7 @@ SparseData<T, Cell>::merge(
   const SparseData& thdlocal,
   int comp,
   int ncomp,
-  const amrex::Gpu::DeviceVector<int> mask)
+  const amrex::Gpu::DeviceVector<int>& mask)
 {
   AMREX_ASSERT(comp + ncomp <= m_ncomp);
   const int captured_m_region_size = m_region_size;

@@ -335,7 +335,7 @@ PeleC::getMOLSrcTerm(
                   // coefficients stay zero so that the standard species
                   // flux functor contributes nothing
                   const int n0 = l_use_mc ? dComp_mu : 0;
-                  for (int n = n0; n < static_cast<int>(cf.size()); n++) {
+                  for (int n = n0; n <= dComp_lambda; n++) {
                     pc_move_transcoefs_to_ec(
                       AMREX_D_DECL(i, j, k), n, coe_cc, cf.data(), dir,
                       l_transport_harmonic_mean);
