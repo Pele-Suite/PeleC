@@ -48,7 +48,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: Pele-Suite/PelePhysics/.github/workflows/detect-changes.yml@eac11e5388187a04ac535ad3982221069b48176a
+    uses: Pele-Suite/PelePhysics/.github/workflows/detect-changes.yml@2d84ae51c58d0305bc485830000ceccfe1134768
 
   Formatting:
     needs: Detect-Changes
@@ -57,12 +57,16 @@ jobs:
     steps:
     - name: Clone
       uses: actions/checkout@v7
+    # PelePhysics only (not its submodules), for check-format
+    - name: PelePhysics
+      run: git submodule update --init --depth 1 Submodules/PelePhysics
+    # A copy, not a link (clones without submodules, Windows): keep it equal
+    - name: Same .clang-format as PelePhysics
+      run: cmp .clang-format Submodules/PelePhysics/.clang-format
     - name: Check formatting
-      shell: bash  # -eo pipefail: a failed git ls-files fails the step
-      run: |
-        pipx install clang-format==20.1.8
-        git ls-files -z -- '*.[Hh]' '*.cpp' | grep -zE '^(Source|Exec)/' |
-          xargs -0 -P "$(nproc)" -n 8 clang-format --dry-run --Werror
+      uses: ./Submodules/PelePhysics/.github/actions/check-format
+      with:
+        dirs: Source Exec
   CPU-GNUmake:
     needs: Formatting
     runs-on: ubuntu-24.04
