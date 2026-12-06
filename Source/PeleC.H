@@ -94,6 +94,11 @@ public:
 
   ~PeleC() override;
 
+  PeleC(const PeleC&) = delete;
+  PeleC& operator=(const PeleC&) = delete;
+  PeleC(PeleC&&) = delete;
+  PeleC& operator=(PeleC&&) = delete;
+
   // NSCBC accessors.  pc_bcfill_hyp is a free function and the runtime
   // parameters are protected statics, so these exist to let the boundary
   // filler capture its parameters HOST-side into a POD functor member.  A
@@ -844,7 +849,7 @@ protected:
   static int les_filter_type;
   static int les_filter_fgr;
   Filter les_filter;
-  int nGrowF;
+  int nGrowF = 0;
   static int les_test_filter_type;
   static int les_test_filter_fgr;
   amrex::MultiFab LES_Coeffs;

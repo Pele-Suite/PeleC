@@ -59,8 +59,6 @@ int PeleC::FirstLin = -1;
 int PeleC::NumSootVars = 0;
 int PeleC::FirstSootVar = -1;
 
-#include "pelec_defaults.H"
-
 bool PeleC::do_diffuse = false;
 
 #ifdef PELE_USE_SPRAY
@@ -600,7 +598,6 @@ PeleC::PeleC()
     mms_src_evaluated(false)
 #endif
 {
-  nGrowF = 0;
 }
 
 PeleC::PeleC(
@@ -702,7 +699,6 @@ PeleC::PeleC(
   }
 
   // initialize filters and variables
-  nGrowF = 0;
   if (use_explicit_filter) {
     init_filters();
   }

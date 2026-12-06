@@ -46,15 +46,6 @@ get_idx(
   }
 }
 
-AMREX_GPU_DEVICE
-AMREX_FORCE_INLINE
-amrex::Real
-get_weight(const int im, const int ip)
-{
-  const int diff = ip - im;
-  return diff == 0 ? 0.0 : (diff == 1 ? 1.0 : 0.5);
-}
-
 template <int state_idx, int num_comp>
 void
 pc_derdividebyrho(

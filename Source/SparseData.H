@@ -18,8 +18,6 @@ class SparseData
 public:
   SparseData() = default;
 
-  ~SparseData();
-
   // Defining constructor.  Specifies the irregular domain
   // and the number of data components per index. The
   // contents are uninitialized.  Calls full define function.
@@ -69,15 +67,6 @@ SparseData<T, Cell>::SparseData(
 {
   define(_region, _nComp);
   amrex::Print() << "Init SparseData with ncomp = " << _nComp << '\n';
-}
-
-template <class T, class Cell>
-AMREX_FORCE_INLINE SparseData<T, Cell>::~SparseData()
-{
-  m_data.clear();
-  m_ncomp = 0;
-  m_region.clear();
-  m_region_size = 0;
 }
 
 template <class T, class Cell>
