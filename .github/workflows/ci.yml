@@ -708,10 +708,8 @@ jobs:
           -DPELE_ENABLE_CLANG_TIDY:BOOL=OFF \
           ${{github.workspace}}
       # Builds the submodules' targets before CodeQL starts, so that it does
-      # not extract their compiled sources: AMReX with its plotfile tools,
-      # SUNDIALS and the PelePhysicsLib-* libraries. Their results are
-      # filtered out below anyway; their headers are still analysed through
-      # PeleC's sources.
+      # not extract their compiled sources, whose results are filtered out
+      # below anyway (their headers are still analysed through PeleC's).
       # A submodule's directory builds all its targets in parallel, where the
       # top-level Makefile builds a list of targets one at a time. No ccache
       # in this job: CodeQL sees only the compiles that run, and a launcher
