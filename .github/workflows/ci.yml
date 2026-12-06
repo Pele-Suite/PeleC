@@ -694,15 +694,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: 'recursive'
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
-        with:
-          languages: cpp
-          queries: +security-and-quality
-          config-file: ./.github/codeql/codeql-config.yml
-          # No TRAP cache: one is about 1.5 GB, against the 10 GB that the
-          # ccaches share.
-          trap-caching: false
       - name: Configure
         run: |
           echo "NPROCS=$(nproc)" >> $GITHUB_ENV
@@ -716,6 +707,27 @@ jobs:
           -DPELE_EXCLUDE_BUILD_IN_CI:BOOL=ON \
           -DPELE_ENABLE_CLANG_TIDY:BOOL=OFF \
           ${{github.workspace}}
+      # Builds AMReX and SUNDIALS before CodeQL starts, so that it neither
+      # extracts nor analyses them: their results are filtered out below
+      # anyway. Their library targets, as the build has them (SUNDIALS builds
+      # both shared and static), and AMReX's plotfile tools (fcompare,
+      # fboxinfo, ...). No ccache in this job: CodeQL sees only the
+      # compiles that run, and a launcher would also serve the build below.
+      - name: Prebuild AMReX and SUNDIALS
+        run: |
+          targets=$(cmake --build ${{runner.workspace}}/build-codeql --target help |
+            sed -n 's/^\.\.\. \([^ ]*\).*/\1/p' |
+            grep -E '^(amrex_[23]d|sundials_[a-z]+_(shared|static)|f[a-z]+)$')
+          cmake --build ${{runner.workspace}}/build-codeql --parallel ${{env.NPROCS}} --target ${targets}
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: cpp
+          queries: +security-and-quality
+          config-file: ./.github/codeql/codeql-config.yml
+          # No TRAP cache: one is about 1.5 GB, against the 10 GB that the
+          # ccaches share.
+          trap-caching: false
       - name: Build
         run: cmake --build ${{runner.workspace}}/build-codeql --parallel ${{env.NPROCS}}
       - name: Perform CodeQL Analysis
