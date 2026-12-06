@@ -38,15 +38,14 @@ amrex_probinit(
 
   // Output IC
   std::ofstream ofs("ic.txt", std::ofstream::out);
-  amrex::Print(ofs) << "L, rho, p, T, gamma, cs, radius, alpha, sigma"
-                    << std::endl;
+  amrex::Print(ofs) << "L, rho, p, T, gamma, cs, radius, alpha, sigma\n";
   amrex::Print(ofs).SetPrecision(17)
     << PeleC::h_prob_parm_device->L << "," << PeleC::h_prob_parm_device->rho
     << "," << PeleC::h_prob_parm_device->p << ","
     << PeleC::h_prob_parm_device->T << "," << eos.gamma << ","
     << PeleC::h_prob_parm_device->cs << "," << PeleC::h_prob_parm_device->radius
     << "," << PeleC::h_prob_parm_device->alpha << ","
-    << PeleC::h_prob_parm_device->sigma << std::endl;
+    << PeleC::h_prob_parm_device->sigma << '\n';
   ofs.close();
 }
 }
@@ -64,7 +63,7 @@ PeleC::problem_post_timestep()
 
   if (level == 0) {
     if (amrex::ParallelDescriptor::IOProcessor()) {
-      amrex::Print() << "... Compute error problem post timestep" << std::endl;
+      amrex::Print() << "... Compute error problem post timestep\n";
     }
 
     // Calculate the errors
@@ -96,7 +95,7 @@ PeleC::problem_post_timestep()
         data_log2 << std::setw(datwidth) << time;
         data_log2 << std::setw(datwidth) << std::setprecision(datprecision)
                   << rho_err;
-        data_log2 << std::endl;
+        data_log2 << '\n' << std::flush;
       }
     }
   }
@@ -120,7 +119,7 @@ PeleC::problem_post_init()
           const int datwidth = 14;
           data_log2 << std::setw(datwidth) << "          time";
           data_log2 << std::setw(datwidth) << "       rho_err";
-          data_log2 << std::endl;
+          data_log2 << '\n' << std::flush;
         }
       }
     }

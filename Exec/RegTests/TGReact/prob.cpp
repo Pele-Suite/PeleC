@@ -103,15 +103,14 @@ amrex_probinit(
 
     // Output IC
     std::ofstream ofs("ic.txt", std::ofstream::out);
-    amrex::Print(ofs) << "L, tau, u0, p0, T0, omega_x, omega_y, omega_z"
-                      << std::endl;
+    amrex::Print(ofs) << "L, tau, u0, p0, T0, omega_x, omega_y, omega_z\n";
     amrex::Print(ofs).SetPrecision(17)
       << PeleC::h_prob_parm_device->L_x << "," << tau << ","
       << PeleC::h_prob_parm_device->u0 << "," << PeleC::h_prob_parm_device->p0
       << "," << PeleC::h_prob_parm_device->T0 << ","
       << PeleC::h_prob_parm_device->omega_x << ","
       << PeleC::h_prob_parm_device->omega_y << ","
-      << PeleC::h_prob_parm_device->omega_z << std::endl;
+      << PeleC::h_prob_parm_device->omega_z << '\n';
     ofs.close();
   } else {
 
@@ -146,8 +145,7 @@ amrex_probinit(
     // Write IC to file
     std::ofstream ofs("ic.txt", std::ofstream::out);
     amrex::Print(ofs) << "L, tau, rho0, u0, p0, T0, gamma, mu, k, c_s0, "
-                         "Reynolds, Mach, Prandtl, omega_x, omega_y, omega_z"
-                      << std::endl;
+                         "Reynolds, Mach, Prandtl, omega_x, omega_y, omega_z\n";
     amrex::Print(ofs).SetPrecision(17)
       << PeleC::h_prob_parm_device->L_x << "," << tau << ","
       << PeleC::h_prob_parm_device->rho0 << "," << PeleC::h_prob_parm_device->u0
@@ -157,7 +155,7 @@ amrex_probinit(
       << "," << cs << "," << reynolds << "," << mach << "," << prandtl << ","
       << PeleC::h_prob_parm_device->omega_x << ","
       << PeleC::h_prob_parm_device->omega_y << ","
-      << PeleC::h_prob_parm_device->omega_z << std::endl;
+      << PeleC::h_prob_parm_device->omega_z << '\n';
     ofs.close();
 #else
     amrex::Abort("This needs constant transport");
@@ -196,7 +194,7 @@ PeleC::problem_post_timestep()
 
   if (level == 0) {
     if (amrex::ParallelDescriptor::IOProcessor()) {
-      amrex::Print() << "... Problem post timestep" << std::endl;
+      amrex::Print() << "... Problem post timestep\n";
     }
 
     const amrex::Real max_temp = max_temp_all_levels(*parent, time);
@@ -212,7 +210,7 @@ PeleC::problem_post_timestep()
         data_log2 << std::setw(datwidth) << time;
         data_log2 << std::setw(datwidth) << std::setprecision(datprecision)
                   << max_temp;
-        data_log2 << std::endl;
+        data_log2 << '\n' << std::flush;
       }
     }
   }
@@ -241,11 +239,11 @@ PeleC::problem_post_init()
         if (time == 0.0) {
           data_log2 << std::setw(datwidth) << "          time";
           data_log2 << std::setw(datwidth) << "       maxtemp";
-          data_log2 << std::endl;
+          data_log2 << '\n' << std::flush;
           data_log2 << std::setw(datwidth) << time;
           data_log2 << std::setw(datwidth) << std::setprecision(datprecision)
                     << max_temp;
-          data_log2 << std::endl;
+          data_log2 << '\n' << std::flush;
         }
       }
     }

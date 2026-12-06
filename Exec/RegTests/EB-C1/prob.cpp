@@ -148,7 +148,7 @@ PeleC::problem_post_timestep()
 #ifdef PELE_USE_MASA
   if (level == 0) {
     if (amrex::ParallelDescriptor::IOProcessor()) {
-      amrex::Print() << "... MMS problem post timestep" << std::endl;
+      amrex::Print() << "... MMS problem post timestep\n";
     }
 
     // Calculate the errors and residuals
@@ -260,7 +260,7 @@ PeleC::problem_post_timestep()
                   << rhow_residual;
         data_log2 << std::setw(datwidth) << std::setprecision(datprecision)
                   << rhoE_residual;
-        data_log2 << std::endl;
+        data_log2 << '\n' << std::flush;
       }
     }
   }
@@ -297,7 +297,7 @@ PeleC::problem_post_init()
           data_log2 << std::setw(datwidth) << " rhov_residual";
           data_log2 << std::setw(datwidth) << " rhow_residual";
           data_log2 << std::setw(datwidth) << " rhoE_residual";
-          data_log2 << std::endl;
+          data_log2 << '\n' << std::flush;
         }
       }
     }

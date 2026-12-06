@@ -707,7 +707,7 @@ public:
 
   void InitialRedistribution(
     const amrex::Real time,
-    const amrex::Vector<amrex::BCRec> bcs,
+    const amrex::Vector<amrex::BCRec>& bcs,
     amrex::MultiFab& S_new);
 
   void avgDown();

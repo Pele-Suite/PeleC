@@ -119,7 +119,7 @@ amrex_probinit(
   amrex::Real refRho = PeleC::h_prob_parm_device->rho0;
   if (std::abs(rhoRatio - partRho / refRho) > 10.) {
     amrex::Print() << "Restart solution with particles.fuel_rho = "
-                   << refRho * rhoRatio << std::endl;
+                   << refRho * rhoRatio << '\n';
     amrex::Abort();
   }
   // Time scale for Eulerian phase
@@ -138,19 +138,17 @@ amrex_probinit(
   // Output IC
   if (amrex::ParallelDescriptor::IOProcessor()) {
     std::ofstream ofs("ic.txt", std::ofstream::out);
-    amrex::Print(ofs) << "rho0: " << PeleC::h_prob_parm_device->rho0
-                      << std::endl;
-    amrex::Print(ofs) << "cs: " << cs << std::endl;
-    amrex::Print(ofs) << "U: " << PeleC::h_prob_parm_device->v0 << std::endl;
-    amrex::Print(ofs) << "mu: " << trans_parm.const_viscosity << std::endl;
-    amrex::Print(ofs) << "Re: " << PeleC::h_prob_parm_device->reynolds
-                      << std::endl;
-    amrex::Print(ofs) << "Stokes number: " << Stmod << "*Stc" << std::endl;
+    amrex::Print(ofs) << "rho0: " << PeleC::h_prob_parm_device->rho0 << '\n';
+    amrex::Print(ofs) << "cs: " << cs << '\n';
+    amrex::Print(ofs) << "U: " << PeleC::h_prob_parm_device->v0 << '\n';
+    amrex::Print(ofs) << "mu: " << trans_parm.const_viscosity << '\n';
+    amrex::Print(ofs) << "Re: " << PeleC::h_prob_parm_device->reynolds << '\n';
+    amrex::Print(ofs) << "Stokes number: " << Stmod << "*Stc\n";
     amrex::Print(ofs) << "particle diameter: " << PeleC::prob_parm_host->partDia
-                      << std::endl;
-    amrex::Print(ofs) << "tau_d: " << tau_d << std::endl;
-    amrex::Print(ofs) << "Re_d: " << Re_d << std::endl;
-    amrex::Print(ofs) << "tau_g: " << tau_g << std::endl;
+                      << '\n';
+    amrex::Print(ofs) << "tau_d: " << tau_d << '\n';
+    amrex::Print(ofs) << "Re_d: " << Re_d << '\n';
+    amrex::Print(ofs) << "tau_g: " << tau_g << '\n';
     ofs.close();
   }
 }
