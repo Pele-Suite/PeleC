@@ -543,9 +543,9 @@ The quality of a characteristic boundary condition is set more by where the boun
 * With EB geometry the fill finds covered stencil cells from the EB geometry, not from the data (PeleC's default
   body state is a sampled *fluid* state no test on the data could tell from interior data), so no body-state
   setting is needed. A boundary cell that is itself covered is left to the ordinary ``bcnormal`` fill; covered
-  cells deeper in the stencil shorten it (counted, ``EB covered stencil``). Keep solids clear of the domain face
-  plane itself — a body cutting the face NaNs under any boundary treatment (a pre-existing EB limitation, not an
-  NSCBC one). See ``nscbc-acoustic-eb.inp``.
+  cells deeper in the stencil shorten it (counted, ``EB covered stencil``). A body cutting the domain face plane
+  itself also runs, under the characteristic and the hard boundary alike (the CTU low-order boundary flux skips
+  covered cells and zero-area faces, as the main EB loop does). See ``nscbc-acoustic-eb.inp``.
 * If a sponge or artificial-viscosity ramp is currently needed at an outflow, removing it is the acceptance test for
   the boundary condition, not something to keep for safety.
 
