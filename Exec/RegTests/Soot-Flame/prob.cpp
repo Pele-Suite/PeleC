@@ -83,14 +83,13 @@ read_pmf(const std::string& myfile)
   PeleC::h_prob_parm_device->tempCol = tempCol;
   PeleC::h_prob_parm_device->velCol = velCol;
   PeleC::h_prob_parm_device->specCol = specCol;
-  amrex::Print() << variable_count << " variables found in PMF file"
-                 << std::endl;
+  amrex::Print() << variable_count << " variables found in PMF file\n";
 
   line_count = 0;
   while (std::getline(iss, remaininglines)) {
     line_count++;
   }
-  amrex::Print() << line_count << " data lines found in PMF file" << std::endl;
+  amrex::Print() << line_count << " data lines found in PMF file\n";
 
   PeleC::h_prob_parm_device->pmf_N = line_count;
   PeleC::h_prob_parm_device->pmf_M = variable_count - 1;
@@ -123,14 +122,14 @@ read_pmf(const std::string& myfile)
     for (int n = 0; n < NUM_SPECIES; n++) {
       const int col = specCol + n;
       amrex::Real Yval = PeleC::prob_parm_host->h_pmf_Y[N * col + i];
-      Yval = amrex::Clamp(Yval, 0.0_rt, 1.0_rt);
+      Yval = amrex::Clamp(Yval, amrex::Real(0.0), amrex::Real(1.0));
       sumY += Yval;
     }
     sumY = 1.0 / sumY;
     for (int n = 0; n < NUM_SPECIES; n++) {
       const int col = specCol + n;
       amrex::Real Yval = PeleC::prob_parm_host->h_pmf_Y[N * col + i];
-      Yval = amrex::Clamp(Yval, 0.0_rt, 1.0_rt);
+      Yval = amrex::Clamp(Yval, amrex::Real(0.0), amrex::Real(1.0));
       PeleC::prob_parm_host->h_pmf_Y[N * col + i] = Yval * sumY;
     }
   }

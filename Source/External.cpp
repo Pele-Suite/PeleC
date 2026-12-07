@@ -54,10 +54,8 @@ PeleC::fill_ext_source(
   auto const& Farrs = ext_src.arrays();
   auto const& flagarrs = flags.const_arrays();
   const amrex::IntVect ngs(ng);
-  amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> ext_force = {0.0};
-  for (int i = 0; i < static_cast<int>(external_forcing.size()); i++) {
-    ext_force[i] = external_forcing[i];
-  }
+  // A local copy: the device lambda can't capture the static member
+  const auto ext_force = external_forcing;
   amrex::ParallelFor(
     ext_src, ngs, [=] AMREX_GPU_DEVICE(int nbx, int i, int j, int k) noexcept {
       if (!flagarrs[nbx](i, j, k).isCovered()) {

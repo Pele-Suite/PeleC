@@ -64,9 +64,9 @@ PeleC::read_tagging_params()
   pp.queryarr(
     "refinement_indicators", refinement_indicators, 0,
     pp.countval("refinement_indicators"));
+  const std::string indicator_prefix = tag_prefix + ".";
   for (const auto& refinement_indicator : refinement_indicators) {
-    std::string ref_prefix = tag_prefix + "." + refinement_indicator;
-    amrex::ParmParse ppr(ref_prefix);
+    amrex::ParmParse ppr(indicator_prefix + refinement_indicator);
 
     // Tag a given box
     amrex::RealBox realbox;

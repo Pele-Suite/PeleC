@@ -43,9 +43,9 @@ PeleC::react_state(
   if ((verbose != 0) && amrex::ParallelDescriptor::IOProcessor()) {
     if (react_init) {
       amrex::Print() << "... Initializing reactions, using interval dt = " << dt
-                     << std::endl;
+                     << '\n';
     } else {
-      amrex::Print() << "... Computing reactions for dt = " << dt << std::endl;
+      amrex::Print() << "... Computing reactions for dt = " << dt << '\n';
     }
   }
 

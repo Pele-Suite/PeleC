@@ -398,8 +398,7 @@ PeleCAmr::doInSituViz(const int step)
     const int IOProc = amrex::ParallelDescriptor::IOProcessorNumber();
     auto dPlotFileTime = amrex::second() - dPlotFileTime0;
     amrex::ParallelDescriptor::ReduceRealMax(dPlotFileTime, IOProc);
-    amrex::Print() << "Ascent write time = " << dPlotFileTime << "  seconds"
-                   << std::endl;
+    amrex::Print() << "Ascent write time = " << dPlotFileTime << "  seconds\n";
   }
 }
 #endif

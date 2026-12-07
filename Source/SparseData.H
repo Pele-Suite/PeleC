@@ -18,8 +18,6 @@ class SparseData
 public:
   SparseData() = default;
 
-  ~SparseData();
-
   // Defining constructor.  Specifies the irregular domain
   // and the number of data components per index. The
   // contents are uninitialized.  Calls full define function.
@@ -49,7 +47,7 @@ public:
     const SparseData& thdlocal,
     int comp,
     int ncomp,
-    const amrex::Gpu::DeviceVector<int> mask);
+    const amrex::Gpu::DeviceVector<int>& mask);
 
   int numPts() const { return m_region_size; }
 
@@ -68,16 +66,7 @@ SparseData<T, Cell>::SparseData(
   const amrex::Gpu::DeviceVector<Cell>& _region, int _nComp)
 {
   define(_region, _nComp);
-  amrex::Print() << "Init SparseData with ncomp = " << _nComp << std::endl;
-}
-
-template <class T, class Cell>
-AMREX_FORCE_INLINE SparseData<T, Cell>::~SparseData()
-{
-  m_data.clear();
-  m_ncomp = 0;
-  m_region.clear();
-  m_region_size = 0;
+  amrex::Print() << "Init SparseData with ncomp = " << _nComp << '\n';
 }
 
 template <class T, class Cell>
@@ -121,7 +110,7 @@ SparseData<T, Cell>::merge(
   const SparseData& thdlocal,
   int comp,
   int ncomp,
-  const amrex::Gpu::DeviceVector<int> mask)
+  const amrex::Gpu::DeviceVector<int>& mask)
 {
   AMREX_ASSERT(comp + ncomp <= m_ncomp);
   const int captured_m_region_size = m_region_size;

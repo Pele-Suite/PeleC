@@ -58,17 +58,13 @@ read_pmf(const std::string& myfile)
     pos1 = pos2 + 1;
   }
 
-  amrex::Print() << variable_count << " variables found in PMF file"
-                 << std::endl;
-  // for (int i = 0; i < variable_count; i++)
-  //  amrex::Print() << "Variable found: " << pmf_names[i] <<
-  //  std::endl;
+  amrex::Print() << variable_count << " variables found in PMF file\n";
 
   line_count = 0;
   while (std::getline(iss, remaininglines)) {
     line_count++;
   }
-  amrex::Print() << line_count << " data lines found in PMF file" << std::endl;
+  amrex::Print() << line_count << " data lines found in PMF file\n";
 
   PeleC::h_prob_parm_device->pmf_N = line_count;
   PeleC::h_prob_parm_device->pmf_M = variable_count - 1;
@@ -118,12 +114,12 @@ init_bc()
   amrex::GpuArray<amrex::Real, NUM_SPECIES + 4> pmf_vals = {{0.0}};
 
   if (PeleC::h_prob_parm_device->phi_in < 0) {
-    const amrex::Real yl = 0.0;
-    const amrex::Real yr = 0.0;
+    const amrex::Real y_lo = 0.0;
+    const amrex::Real y_hi = 0.0;
     // Use host pointers for host call to pmf()
     PeleC::h_prob_parm_device->d_pmf_X = PeleC::prob_parm_host->h_pmf_X.data();
     PeleC::h_prob_parm_device->d_pmf_Y = PeleC::prob_parm_host->h_pmf_Y.data();
-    pmf(yl, yr, pmf_vals, *PeleC::h_prob_parm_device);
+    pmf(y_lo, y_hi, pmf_vals, *PeleC::h_prob_parm_device);
     // Switch back to device pointers
     PeleC::h_prob_parm_device->d_pmf_X = PeleC::prob_parm_host->pmf_X.data();
     PeleC::h_prob_parm_device->d_pmf_Y = PeleC::prob_parm_host->pmf_Y.data();

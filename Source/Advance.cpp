@@ -85,7 +85,7 @@ PeleC::do_mol_advance(
 
   // Compute S^{n} = MOLRhs(U^{n})
   if (verbose != 0) {
-    amrex::Print() << "... Computing MOL source term at t^{n} " << std::endl;
+    amrex::Print() << "... Computing MOL source term at t^{n} \n";
   }
 
   int nGrow_FP_border = numGrow() + nGrowF;
@@ -129,7 +129,7 @@ PeleC::do_mol_advance(
 
   // Compute S^{n+1} = MOLRhs(U^{n+1,*})
   if (verbose != 0) {
-    amrex::Print() << "... Computing MOL source term at t^{n+1} " << std::endl;
+    amrex::Print() << "... Computing MOL source term at t^{n+1} \n";
   }
 
   FillPatcherFill(Sborder, 0, NVAR, nGrow_FP_border, time + dt, State_Type, 0);
@@ -174,7 +174,7 @@ PeleC::do_mol_advance(
     for (int mol_iter = 2; mol_iter <= mol_iters; ++mol_iter) {
       if (verbose != 0) {
         amrex::Print() << "... Re-computing MOL source term at t^{n+1} (iter = "
-                       << mol_iter << " of " << mol_iters << ")" << std::endl;
+                       << mol_iter << " of " << mol_iters << ")\n";
       }
 
       FillPatcherFill(
@@ -297,7 +297,7 @@ PeleC::do_sdc_iteration(
     // cells, and we may want to reuse what we fill-patched for hydro
     if (do_diffuse) {
       if (verbose != 0) {
-        amrex::Print() << "... Computing diffusion terms at t^(n)" << std::endl;
+        amrex::Print() << "... Computing diffusion terms at t^(n)\n";
       }
       AMREX_ASSERT(
         !do_mol); // Currently this combo only managed through MOL integrator
@@ -347,7 +347,7 @@ PeleC::do_sdc_iteration(
   if (do_diffuse) {
     if (verbose != 0) {
       amrex::Print() << "... Computing diffusion terms at t^(n+1,"
-                     << sub_iteration + 1 << ")" << std::endl;
+                     << sub_iteration + 1 << ")\n";
     }
     amrex::Real reflux_factor_new = sub_iteration == sub_ncycle - 1 ? 0.5 : 0;
     getMOLSrcTerm(Sborder, *new_sources[diff_src], time, dt, reflux_factor_new);

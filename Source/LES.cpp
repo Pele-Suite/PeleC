@@ -109,7 +109,7 @@ PeleC::getLESTerm(
   }
 
   if (verbose != 0) {
-    amrex::Print() << "... Computing LES term at time " << time << std::endl;
+    amrex::Print() << "... Computing LES term at time " << time << '\n';
   }
 
   switch (les_model) {
@@ -136,8 +136,7 @@ PeleC::getLESTerm(
   }
 
   amrex::Print()
-    << "WARNING -- Need to implement LES extrap here, see diffusion"
-    << std::endl;
+    << "WARNING -- Need to implement LES extrap here, see diffusion\n";
 
   // Filter the SGS source term
   if (use_explicit_filter) {

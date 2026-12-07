@@ -39,8 +39,8 @@ amrex_probinit(
   amrex::Real massfrac_r[NUM_SPECIES] = {0.0};
   massfrac_l[PeleC::h_prob_parm_device->left_gas_id] = 1.0;
   massfrac_r[PeleC::h_prob_parm_device->right_gas_id] = 1.0;
-  std::cout << "left " << PeleC::h_prob_parm_device->left_gas_id << std::endl;
-  std::cout << "right " << PeleC::h_prob_parm_device->right_gas_id << std::endl;
+  std::cout << "left " << PeleC::h_prob_parm_device->left_gas_id << '\n';
+  std::cout << "right " << PeleC::h_prob_parm_device->right_gas_id << '\n';
 
   auto eos = pele::physics::PhysicsType::eos();
   eos.PYT2RE(

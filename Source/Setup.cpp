@@ -35,33 +35,34 @@ TaggingParm* PeleC::tagging_parm = nullptr;
 SootModel PeleC::soot_model;
 #endif
 
+namespace {
 // Components are defined in PCPhysBCType enum in PeleC.H:
 // Interior, Inflow, Outflow,  Symmetry,     SlipWall,     NoSlipWall, UserBC
-static int scalar_bc[] = {
+constexpr int scalar_bc[] = {
   amrex::BCType::int_dir,      amrex::BCType::ext_dir,
   amrex::BCType::foextrap,     amrex::BCType::reflect_even,
   amrex::BCType::reflect_even, amrex::BCType::reflect_even,
   amrex::BCType::ext_dir};
 
-static int norm_vel_bc[] = {
+constexpr int norm_vel_bc[] = {
   amrex::BCType::int_dir,     amrex::BCType::ext_dir,
   amrex::BCType::foextrap,    amrex::BCType::reflect_odd,
   amrex::BCType::reflect_odd, amrex::BCType::reflect_odd,
   amrex::BCType::ext_dir};
 
-static int tang_vel_bc[] = {
+constexpr int tang_vel_bc[] = {
   amrex::BCType::int_dir,      amrex::BCType::ext_dir,
   amrex::BCType::foextrap,     amrex::BCType::reflect_even,
   amrex::BCType::reflect_even, amrex::BCType::reflect_odd,
   amrex::BCType::ext_dir};
 
-static int react_src_bc[] = {
+constexpr int react_src_bc[] = {
   amrex::BCType::int_dir,      amrex::BCType::reflect_even,
   amrex::BCType::reflect_even, amrex::BCType::reflect_even,
   amrex::BCType::reflect_even, amrex::BCType::reflect_even,
   amrex::BCType::reflect_even};
 
-static void
+void
 set_scalar_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
 {
   const int* lo_bc = phys_bc.lo();
@@ -72,7 +73,7 @@ set_scalar_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
   }
 }
 
-static void
+void
 set_x_vel_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
 {
   const int* lo_bc = phys_bc.lo();
@@ -83,7 +84,7 @@ set_x_vel_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
     , bc.setLo(2, tang_vel_bc[lo_bc[2]]); bc.setHi(2, tang_vel_bc[hi_bc[2]]););
 }
 
-static void
+void
 set_y_vel_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
 {
   const int* lo_bc = phys_bc.lo();
@@ -94,7 +95,7 @@ set_y_vel_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
     , bc.setLo(2, tang_vel_bc[lo_bc[2]]); bc.setHi(2, tang_vel_bc[hi_bc[2]]););
 }
 
-static void
+void
 set_react_src_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
 {
   const int* lo_bc = phys_bc.lo();
@@ -105,7 +106,7 @@ set_react_src_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
   }
 }
 
-static void
+void
 set_z_vel_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
 {
   const int* lo_bc = phys_bc.lo();
@@ -115,6 +116,7 @@ set_z_vel_bc(amrex::BCRec& bc, const amrex::BCRec& phys_bc)
     , bc.setLo(1, tang_vel_bc[lo_bc[1]]); bc.setHi(1, tang_vel_bc[hi_bc[1]]);
     , bc.setLo(2, norm_vel_bc[lo_bc[2]]); bc.setHi(2, norm_vel_bc[hi_bc[2]]););
 }
+} // namespace
 
 void
 PeleC::check_params()
@@ -365,11 +367,11 @@ PeleC::variableSetUp()
   }
 
   if (amrex::ParallelDescriptor::IOProcessor()) {
-    amrex::Print() << NUM_ADV << " Advected Variables: " << std::endl;
+    amrex::Print() << NUM_ADV << " Advected Variables: \n";
     for (int i = 0; i < NUM_ADV; i++) {
       amrex::Print() << adv_names[i] << ' ' << ' ';
     }
-    amrex::Print() << std::endl;
+    amrex::Print() << '\n';
   }
 
   // Get the species names from the network model
@@ -378,11 +380,11 @@ PeleC::variableSetUp()
   AMREX_ALWAYS_ASSERT(spec_names.size() == NUM_SPECIES);
 
   if (amrex::ParallelDescriptor::IOProcessor()) {
-    amrex::Print() << NUM_SPECIES << " Species: " << std::endl;
+    amrex::Print() << NUM_SPECIES << " Species: \n";
     for (int i = 0; i < NUM_SPECIES; i++) {
       amrex::Print() << spec_names[i] << ' ' << ' ';
     }
-    amrex::Print() << std::endl;
+    amrex::Print() << '\n';
   }
 
   for (int i = 0; i < NUM_SPECIES; ++i) {
@@ -398,11 +400,11 @@ PeleC::variableSetUp()
   AMREX_ALWAYS_ASSERT(aux_names.size() == NUM_AUX);
 
   if (amrex::ParallelDescriptor::IOProcessor()) {
-    amrex::Print() << NUM_AUX << " Auxiliary Variables: " << std::endl;
+    amrex::Print() << NUM_AUX << " Auxiliary Variables: \n";
     for (int i = 0; i < NUM_AUX; i++) {
       amrex::Print() << aux_names[i] << ' ' << ' ';
     }
-    amrex::Print() << std::endl;
+    amrex::Print() << '\n';
   }
 
   for (int i = 0; i < NUM_AUX; ++i) {
@@ -415,11 +417,11 @@ PeleC::variableSetUp()
 #ifdef PELE_USE_SOOT
   // Set the soot model names
   if (amrex::ParallelDescriptor::IOProcessor()) {
-    amrex::Print() << NumSootVars << " Soot Variables: " << std::endl;
+    amrex::Print() << NumSootVars << " Soot Variables: \n";
     for (int i = 0; i < NumSootVars; ++i) {
       amrex::Print() << soot_model.sootVariableName(i) << ' ' << ' ';
     }
-    amrex::Print() << std::endl;
+    amrex::Print() << '\n';
   }
 
   for (int i = 0; i < NumSootVars; ++i) {

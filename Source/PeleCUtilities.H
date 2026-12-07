@@ -98,8 +98,9 @@ pc_rst_int_e(
   amrex::Real omega = 0.0,
   amrex::Real rad = 0.0)
 {
-  if (std::is_same_v<
-        pele::physics::PhysicsType::eos_type, pele::physics::eos::SRK>) {
+  if (
+    std::is_same_v<
+      pele::physics::PhysicsType::eos_type, pele::physics::eos::SRK>) {
     if ((!allow_small_energy) || (!allow_negative_energy)) {
       amrex::Error("Small/negative energy must be allowed for nonideal EOS");
     }
@@ -439,6 +440,17 @@ find_position(const std::vector<T>& vec, const T& element)
     return distance(vec.begin(), it);
   }
   return -1;
+}
+
+// Weight of an EB transverse difference between im and ip (from
+// get_idx): 0 with no connected neighbour, 1 one-sided, 1/2 centred
+AMREX_GPU_DEVICE
+AMREX_FORCE_INLINE
+amrex::Real
+get_weight(const int im, const int ip)
+{
+  const int diff = ip - im;
+  return diff == 0 ? 0.0 : (diff == 1 ? 1.0 : 0.5);
 }
 
 std::string convertIntGG(int number);

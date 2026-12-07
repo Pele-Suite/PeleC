@@ -13,14 +13,14 @@ PeleC::construct_hydro_source(
 {
   if (do_mol) {
     if ((verbose != 0) && amrex::ParallelDescriptor::IOProcessor()) {
-      amrex::Print() << "... Zeroing Godunov-based hydro advance" << std::endl;
+      amrex::Print() << "... Zeroing Godunov-based hydro advance\n";
     }
     hydro_source.setVal(0);
   } else {
     BL_PROFILE("PeleC::construct_hydro_source()");
 
     if ((verbose != 0) && amrex::ParallelDescriptor::IOProcessor()) {
-      amrex::Print() << "... Computing Godunov hydro advance" << std::endl;
+      amrex::Print() << "... Computing Godunov hydro advance\n";
     }
 
     AMREX_ASSERT(S.nGrow() >= numGrow() + nGrowF);

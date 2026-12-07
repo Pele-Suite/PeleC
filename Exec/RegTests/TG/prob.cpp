@@ -60,8 +60,7 @@ amrex_probinit(
   // Output IC
   std::ofstream ofs("ic.txt", std::ofstream::out);
   amrex::Print(ofs) << "L, rho0, v0, p0, T0, gamma, mu, k, c_s0, Reynolds, "
-                       "Mach, Prandtl, omega_x, omega_y, omega_z"
-                    << std::endl;
+                       "Mach, Prandtl, omega_x, omega_y, omega_z\n";
   amrex::Print(ofs).SetPrecision(17)
     << PeleC::h_prob_parm_device->L << "," << PeleC::h_prob_parm_device->rho0
     << "," << PeleC::h_prob_parm_device->v0 << ","
@@ -73,7 +72,7 @@ amrex_probinit(
     << PeleC::h_prob_parm_device->prandtl << ","
     << PeleC::h_prob_parm_device->omega_x << ","
     << PeleC::h_prob_parm_device->omega_y << ","
-    << PeleC::h_prob_parm_device->omega_z << std::endl;
+    << PeleC::h_prob_parm_device->omega_z << '\n';
   ofs.close();
 }
 }
