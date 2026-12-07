@@ -12,7 +12,6 @@ public:
   static std::string base_identifier() { return "Geometry"; }
   virtual void
   build(const amrex::Geometry& geom, const int max_coarsening_level) = 0;
-  ~Geometry() override = default;
 };
 
 class FlatPlate : public Geometry::Register<FlatPlate>

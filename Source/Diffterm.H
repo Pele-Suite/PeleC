@@ -13,10 +13,6 @@
 
 // This header file contains functions and declarations for diffterm.
 
-namespace {
-AMREX_GPU_CONSTANT const amrex::Real weights[3] = {0.0, 1.0, 0.5};
-} // namespace
-
 template <typename EOSType>
 struct SpeciesEnergyFlux
 {
@@ -189,8 +185,8 @@ pc_diffusion_flux_eb(
       const int jhim = j - static_cast<int>(flags(iv).isConnected(0, -1, 0));
       const int jlop = j + static_cast<int>(flags(ivm).isConnected(0, 1, 0));
       const int jlom = j - static_cast<int>(flags(ivm).isConnected(0, -1, 0));
-      const amrex::Real wjhi = weights[jhip - jhim];
-      const amrex::Real wjlo = weights[jlop - jlom];
+      const amrex::Real wjhi = get_weight(jhim, jhip);
+      const amrex::Real wjlo = get_weight(jlom, jlop);
 
       const amrex::Real dudy =
         (0.5 * dxinv[1]) *
@@ -207,8 +203,8 @@ pc_diffusion_flux_eb(
       const int khim = k - static_cast<int>(flags(iv).isConnected(0, 0, -1));
       const int klop = k + static_cast<int>(flags(ivm).isConnected(0, 0, 1));
       const int klom = k - static_cast<int>(flags(ivm).isConnected(0, 0, -1));
-      const amrex::Real wkhi = weights[khip - khim];
-      const amrex::Real wklo = weights[klop - klom];
+      const amrex::Real wkhi = get_weight(khim, khip);
+      const amrex::Real wklo = get_weight(klom, klop);
 
       const amrex::Real dudz =
         (0.5 * dxinv[2]) *
@@ -236,8 +232,8 @@ pc_diffusion_flux_eb(
       const int ihim = i - static_cast<int>(flags(iv).isConnected(-1, 0, 0));
       const int ilop = i + static_cast<int>(flags(ivm).isConnected(1, 0, 0));
       const int ilom = i - static_cast<int>(flags(ivm).isConnected(-1, 0, 0));
-      const amrex::Real wihi = weights[ihip - ihim];
-      const amrex::Real wilo = weights[ilop - ilom];
+      const amrex::Real wihi = get_weight(ihim, ihip);
+      const amrex::Real wilo = get_weight(ilom, ilop);
 
       const amrex::Real dudx =
         (0.5 * dxinv[0]) *
@@ -253,8 +249,8 @@ pc_diffusion_flux_eb(
       const int khim = k - static_cast<int>(flags(iv).isConnected(0, 0, -1));
       const int klop = k + static_cast<int>(flags(ivm).isConnected(0, 0, 1));
       const int klom = k - static_cast<int>(flags(ivm).isConnected(0, 0, -1));
-      const amrex::Real wkhi = weights[khip - khim];
-      const amrex::Real wklo = weights[klop - klom];
+      const amrex::Real wkhi = get_weight(khim, khip);
+      const amrex::Real wklo = get_weight(klom, klop);
 
       const amrex::Real dvdz =
         (0.5 * dxinv[2]) *
@@ -282,8 +278,8 @@ pc_diffusion_flux_eb(
       const int ihim = i - static_cast<int>(flags(iv).isConnected(-1, 0, 0));
       const int ilop = i + static_cast<int>(flags(ivm).isConnected(1, 0, 0));
       const int ilom = i - static_cast<int>(flags(ivm).isConnected(-1, 0, 0));
-      const amrex::Real wihi = weights[ihip - ihim];
-      const amrex::Real wilo = weights[ilop - ilom];
+      const amrex::Real wihi = get_weight(ihim, ihip);
+      const amrex::Real wilo = get_weight(ilom, ilop);
 
       const amrex::Real dudx =
         (0.5 * dxinv[0]) *
@@ -298,8 +294,8 @@ pc_diffusion_flux_eb(
       const int jhim = j - static_cast<int>(flags(iv).isConnected(0, -1, 0));
       const int jlop = j + static_cast<int>(flags(ivm).isConnected(0, 1, 0));
       const int jlom = j - static_cast<int>(flags(ivm).isConnected(0, -1, 0));
-      const amrex::Real wjhi = weights[jhip - jhim];
-      const amrex::Real wjlo = weights[jlop - jlom];
+      const amrex::Real wjhi = get_weight(jhim, jhip);
+      const amrex::Real wjlo = get_weight(jlom, jlop);
 
       const amrex::Real dvdy =
         (0.5 * dxinv[1]) *

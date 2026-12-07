@@ -442,6 +442,17 @@ find_position(const std::vector<T>& vec, const T& element)
   return -1;
 }
 
+// Weight of an EB transverse difference between im and ip (from
+// get_idx): 0 with no connected neighbour, 1 one-sided, 1/2 centred
+AMREX_GPU_DEVICE
+AMREX_FORCE_INLINE
+amrex::Real
+get_weight(const int im, const int ip)
+{
+  const int diff = ip - im;
+  return diff == 0 ? 0.0 : (diff == 1 ? 1.0 : 0.5);
+}
+
 std::string convertIntGG(int number);
 
 // Clean the mass fractions on state, given a mask
