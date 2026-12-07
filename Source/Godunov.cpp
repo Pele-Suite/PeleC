@@ -18,7 +18,10 @@ pc_low_order_boundary(
   amrex::Array4<const amrex::Real> const& q,
   amrex::Array4<const amrex::Real> const& qa,
   amrex::Array4<amrex::Real> const& flx,
-  amrex::Array4<amrex::Real> const& qdir)
+  amrex::Array4<amrex::Real> const& qdir,
+  // EB flags on the EB paths (empty otherwise): covered cells hold q = 0,
+  // so flattening and slopes must not difference across them.
+  amrex::Array4<amrex::EBCellFlag const> const& flags = {})
 {
   // Compute left and right states
   amrex::Box bdbx = enclosedCells(bfbx).grow(idir, 1);
@@ -35,12 +38,16 @@ pc_low_order_boundary(
     if (use_flattening) {
       for (int dir_flat = 0; dir_flat < AMREX_SPACEDIM; dir_flat++) {
         flat = amrex::min<amrex::Real>(
-          flat, flatten(AMREX_D_DECL(i, j, k), dir_flat, q));
+          flat, flags ? flatten_eb(i, j, k, dir_flat, flags, q)
+                      : flatten(AMREX_D_DECL(i, j, k), dir_flat, q));
       }
     }
 
     for (int n = 0; n < QVAR; ++n) {
-      slope[n] = plm_slope(AMREX_D_DECL(i, j, k), n, idir, q, flat, plm_iorder);
+      slope[n] =
+        flags ? plm_slope_eb(
+                  AMREX_D_DECL(i, j, k), n, idir, flags, q, flat, plm_iorder)
+              : plm_slope(AMREX_D_DECL(i, j, k), n, idir, q, flat, plm_iorder);
     }
     pc_plm_d(
       AMREX_D_DECL(i, j, k), idir, qbmarr, qbparr, slope, q, qa(i, j, k, QC),
@@ -990,7 +997,8 @@ pc_umeth_eb_3D(
       if (bfbx.ok()) {
         pc_low_order_boundary(
           bfbx, bclo[idir], bchi[idir], domlo[idir], domhi[idir], plm_iorder,
-          use_flattening, idir, del[idir], dt, q, qaux, flx[idir], qec[idir]);
+          use_flattening, idir, del[idir], dt, q, qaux, flx[idir], qec[idir],
+          flag_arr);
       }
     }
     if (
@@ -1002,7 +1010,8 @@ pc_umeth_eb_3D(
       if (bfbx.ok()) {
         pc_low_order_boundary(
           bfbx, bclo[idir], bchi[idir], domlo[idir], domhi[idir], plm_iorder,
-          use_flattening, idir, del[idir], dt, q, qaux, flx[idir], qec[idir]);
+          use_flattening, idir, del[idir], dt, q, qaux, flx[idir], qec[idir],
+          flag_arr);
       }
     }
   }
@@ -1431,7 +1440,8 @@ pc_umeth_eb_2D(
       if (bfbx.ok()) {
         pc_low_order_boundary(
           bfbx, bclo[idir], bchi[idir], domlo[idir], domhi[idir], plm_iorder,
-          use_flattening, idir, del[idir], dt, q, qaux, flx[idir], qec[idir]);
+          use_flattening, idir, del[idir], dt, q, qaux, flx[idir], qec[idir],
+          flag_arr);
       }
     }
     if (
@@ -1443,7 +1453,8 @@ pc_umeth_eb_2D(
       if (bfbx.ok()) {
         pc_low_order_boundary(
           bfbx, bclo[idir], bchi[idir], domlo[idir], domhi[idir], plm_iorder,
-          use_flattening, idir, del[idir], dt, q, qaux, flx[idir], qec[idir]);
+          use_flattening, idir, del[idir], dt, q, qaux, flx[idir], qec[idir],
+          flag_arr);
       }
     }
   }
