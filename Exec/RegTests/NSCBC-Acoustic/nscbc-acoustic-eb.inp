@@ -11,10 +11,10 @@
 #     ("EB covered stencil" in the fill report) and completes cleanly;
 #     pelec.eb_zero_body_state plays no part (the fluid solution is
 #     bit-identical with it on or off).
-#   * A body CUTTING the domain face itself NaNs on the first step with the
-#     characteristic treatment AND with the hard boundary -- a pre-existing
-#     PeleC EB-at-domain-boundary limitation, not an NSCBC one.  Keep solids
-#     clear of the face plane.
+#   * A body CUTTING the domain face itself (eb2.box_hi = 10.5 0.40) also
+#     runs, with the characteristic treatment and with the hard boundary:
+#     the CTU low-order boundary flux skips covered cells and zero-area
+#     faces, as the main EB loop does (it NaN'd on the first step before).
 #
 # The heavy transient `flow reversal` count is correct physics, not a bug:
 # the body shadows part of a quiescent outflow, and the rarefaction behind

@@ -42,7 +42,7 @@ Two further build axes, both run in CI (the `NSCBC-Driver` job):
 cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 73/73: C16 gates
 cmake --build build_adv && ./build_adv/nscbc1d              # the passive-scalar path
 cmake -S . -B build_srk -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer -DPELE_EOS=SRK
-cmake --build build_srk && ./build_srk/nscbc1d              # 53/53 static checks
+cmake --build build_srk && ./build_srk/nscbc1d              # 54/54 static checks
 ```
 
 The SRK build is the EOS-portability claim made checkable: the kernel keeps

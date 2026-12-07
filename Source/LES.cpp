@@ -339,6 +339,19 @@ PeleC::getSmagorinskyLESTerm(
 }
 
 // Calculate the LES term using the dynamic Smagorinsky SFS model
+int
+PeleC::les_dynamic_fill_width()
+{
+  if (!do_les || (les_model != 1)) {
+    return 0;
+  }
+  const int nGrowD = 1;
+  const int nGrowC = Filter(box, 6).get_filter_ngrow();
+  const int nGrowT =
+    Filter(les_test_filter_type, les_test_filter_fgr).get_filter_ngrow();
+  return nGrowD + nGrowC + nGrowT + 1;
+}
+
 void
 PeleC::getDynamicSmagorinskyLESTerm(
 #if AMREX_SPACEDIM < 3
@@ -388,7 +401,9 @@ PeleC::getDynamicSmagorinskyLESTerm(
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx = geom.CellSizeArray();
 
   // 1. Get state variable data
-  // Plus the NSCBC pad (see PeleC::nscbc_border_pad).
+  // Plus the NSCBC pad (see PeleC::nscbc_border_pad).  The nesting check and
+  // the EB grow cells size for this width through les_dynamic_fill_width.
+  AMREX_ASSERT(les_dynamic_fill_width() == nGrowD + nGrowC + nGrowT + 1);
   const int ngrow_fill = nGrowD + nGrowC + nGrowT + 1 + nscbc_border_pad();
   amrex::MultiFab S(grids, dmap, NVAR, ngrow_fill, amrex::MFInfo(), Factory());
   FillPatch(*this, S, ngrow_fill, time, State_Type, 0, NVAR);

@@ -125,14 +125,21 @@ public:
   {
     return (bc_nscbc && (bc_nscbc_beta < 1.0)) ? 1 : 0;
   }
-  // EB grow cells Sborder needs on every level up to amr.max_level:
-  // numGrow(), the widest explicit-filter ghost width nGrowF (which
-  // init_filters scales with the level's refinement), and the NSCBC pad.
+  // EB grow cells the widest state fill needs on every level up to
+  // amr.max_level: Sborder's numGrow() plus the widest explicit-filter ghost
+  // width nGrowF (which init_filters scales with the level's refinement), or
+  // the dynamic Smagorinsky model's fill if wider, plus the NSCBC pad.
   static int eb_max_grow_cells(const amrex::Amr& amr);
+  // Unpadded ghost width of the dynamic Smagorinsky model's state fill
+  // (nGrowD + nGrowC + nGrowT + 1, LES.cpp), or 0 when that model is off.
+  static int les_dynamic_fill_width();
   static int nscbc_register_mode()
   {
     return (bc_nscbc_nri ? 1 : 0) | (bc_nscbc_ndnr ? 2 : 0);
   }
+  // Faces that hold boundary registers, bit 2*dir + side (0 = lo): the
+  // Inflow/UserBC faces, the only ones the update writes and the fill reads.
+  static int nscbc_register_faces();
   static pc_nscbc::Params nscbc_params(int idir);
   // Report and reset the NSCBC fallback counters.  A silent fallback is a bug
   // that will not be found; this is how it surfaces.  `step` is the coarse
@@ -163,10 +170,11 @@ public:
   // stencil is level-local, so a fine patch on such a face makes the
   // boundary condition level-dependent.  Called from post_regrid,
   // post_init and post_restart; no-op on level 0 or when bc_nscbc is off.
-  // Also runs nscbc_check_nesting first.
+  // Also runs nscbc_check_nesting first (which acts on level 0 only).
   void nscbc_check_fine_faces() const;
-  // Abort when the NSCBC pad makes the advance's fill too wide for this
-  // level's blocking factor (FillPatcher proper nesting, levels >= 2).
+  // Abort when the NSCBC pad makes the widest advance or LES fill too wide
+  // for the blocking factor of any level 2..amr.max_level (FillPatch proper
+  // nesting).  Runs from level 0 only, so it covers levels not yet built.
   void nscbc_check_nesting() const;
 
   // Report the characteristic fill's periodicity: the worst mismatch between

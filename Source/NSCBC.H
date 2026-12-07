@@ -304,6 +304,14 @@ struct Target
   // identically.
   amrex::Real dudt = 0.0; // d(u_normal target)/dt, LAB frame [cm/s^2]
 
+  // The part of u[idir] that a caller's non-reflecting inflow correction
+  // (the NRI boundary register) added to the problem's target.  It cancels
+  // the outgoing wave's reflection off a SUBSONIC inlet only; where the
+  // live state is supersonic inflow the ghost is fully specified from the
+  // target, and this part is removed there.  Zero (default) for a plain
+  // target.
+  amrex::Real du_nri = 0.0; // LAB frame [cm/s]
+
   // Inflow: passive scalars entering with the stream.  Their characteristics
   // are incoming at an inflow, so like Y they must be specified: set
   // `passives = true` and fill adv (per unit mass, UFA/rho), aux and lin (as
@@ -852,6 +860,9 @@ apply(
         amrex::Math::isfinite(rho_g) && (rho_g > 0.0) &&
         amrex::Math::isfinite(e_g)) {
         amrex::Real u_g[3] = {tgt.u[0], tgt.u[1], tgt.u[2]};
+        // No outgoing wave to cancel: drop the NRI correction (Target::
+        // du_nri), which a caller composes before the regime is known.
+        u_g[idir] -= tgt.du_nri;
         pack_ghost(rho_g, u_g, e_g, T_tgt, Y_g, s_N, s_ghost);
         if (tgt.passives) {
           inflow_passives(tgt, 1.0, s_ghost);

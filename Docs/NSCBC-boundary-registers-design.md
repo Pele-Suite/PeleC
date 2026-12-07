@@ -39,7 +39,8 @@ the driver, and one of them failed in an instructive way.
   state exists, outside any fill path. The update is per-point local, and
   the store is then replicated on every rank (see *Determinism* below), so
   every fill reads the same register values whatever the decomposition.
-* Registers are **checkpointed**; restart is bit-identical, gated.
+* Registers are **checkpointed**; restart is bit-identical (checked by
+  hand, see the Acoustic README; no CI job runs a restart).
 * **CLR is the registers-off limit**: every register consumer is additive
   and off by default; the entire measured suite is unchanged with
   registers absent.
@@ -113,11 +114,16 @@ joins the determinism suite.
 *As built (2026-12-04 review):* the store is a replicated flat array kept
 in `double` whatever `amrex::Real` is (a float EMA of an absolute pressure
 stalls ~100 ulp short of its input and freezes a bias into `dp_ac`); the
-checkpoint file `NSCBCRegisters` records the element size and count, and a
-file of another layout re-seeds rather than being reinterpreted. The update
+checkpoint file `NSCBCRegisters` records the element size, count,
+registered-face mask and component-layout version (`reg::layout_version`,
+bumped whenever the components change), and a file of another layout
+re-seeds rather than
+being reinterpreted. Only characteristic faces hold registers. The update
 runs from `post_timestep` on level 0, after the finer levels' reflux and
 average-down, so under AMR every level's fills during a coarse step read
-the same registers. NRI adds nothing at a supersonic inflow point, and
+the same registers. NRI adds nothing at a supersonic inflow point (the
+fill also drops the correction, `Target::du_nri`, where the live state it
+fills from is supersonic), and
 EB-covered band cells are skipped (never read by the fill).
 
 **Gates.** Driver: the t3 mode rows become gated (I_in ∈ [0.85, 1.15]
@@ -141,15 +147,17 @@ guaranteed, still gated.
 ## Implementation record (phases A–C landed)
 
 What shipped deviates from the proposal in one structural way: the store is
-a flat `Gpu::DeviceVector<Real>` indexed by `(face, flattened tangential
+a flat `Gpu::DeviceVector<double>` (`reg::real_t`, whatever `amrex::Real`
+is) indexed by `(face, flattened tangential
 index, component)` — not a face-band MultiFab. The band is a 2-D skin of
 the domain; a MultiFab would buy distributed ownership at the price of
 FillPatch-adjacent machinery, and the skin is small enough (≲1 MB at
 chamber resolution) to replicate. That does not scale without limit: every
-rank holds the whole store, 7 values per boundary point of every domain
-face, and the update sums each characteristic face's store across ranks
-once per advance — about 235 MB per 2048² face (1.4 GB per rank for a
-2048³ box with every face registered). Components:
+rank holds the whole store, 7 doubles per boundary point of every
+characteristic (Inflow/UserBC) face — periodic, wall and outflow faces get
+none — and the update sums each such face's store across ranks once per
+advance: about 235 MB per 2048² face (1.4 GB per rank for a 2048³ box with
+every face characteristic). Components:
 `{ema_u, ema_p, u_minus, dp_ac, trend_dS, ema_rhoc, init}`. One pair of EMAs
 serves both consumers: with `ΔR = (u_out − ū_out) + (p − p̄)/ρc_ref` the
 outgoing invariant's departure from its mean, NRI's `u_minus = ½ΔR` and

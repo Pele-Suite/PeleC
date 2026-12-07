@@ -1280,6 +1280,22 @@ check_fallbacks()
         (std::abs(qg1.p - 1.2 * cs.p0) < 1.0e-6 * cs.p0) &&
         (std::abs(qg1.T - 400.0) < 1.0e-6 * 400.0),
       "supersonic inflow with Target.p -> exact full-state imposition", buf);
+
+    // An NRI register correction composed into the target (Target::du_nri,
+    // as BCfill composes it before the regime is known) has no outgoing
+    // wave to cancel here: the ghost takes the problem's velocity, not the
+    // composed one.
+    const Real du_reg = 5.0e2;
+    sin_t.u[0] += du_reg;
+    sin_t.du_nri = du_reg;
+    pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, sin_t, prm, sg, diag);
+    const pc_nscbc::CellPrim qg2 = pc_nscbc::cell_primitives(sg);
+    std::snprintf(
+      buf, sizeof(buf), "ghost u %.6g (problem target -8e4, composed %.6g)",
+      qg2.u[0], sin_t.u[0]);
+    check(
+      std::abs(qg2.u[0] + 8.0e4) < 1.0e-9 * 8.0e4,
+      "supersonic inflow drops the NRI register correction", buf);
   }
 
   // EB body state in the stencil

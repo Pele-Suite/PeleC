@@ -157,9 +157,11 @@ on the data could tell from interior data, so the fill finds covered stencil
 cells from the EB geometry instead; `pelec.eb_zero_body_state` plays no part
 (the fluid solution is bit-identical with it on or off). The run counts
 179312 covered-stencil degradations (`EB covered stencil` in the fill
-report) and completes cleanly. A body cutting the domain face itself NaNs
-under the characteristic *and* the hard boundary — a pre-existing PeleC
-EB-at-domain-boundary limitation.
+report) and completes cleanly. A body cutting the domain face itself
+(`eb2.box_hi = 10.5 0.40`) runs to `stop_time` under the characteristic
+and the hard boundary alike: the CTU path's low-order boundary flux used to
+build traces in covered cells and fluxes on zero-area faces, which NaN'd on
+the first step, and now skips both as the main EB loop does.
 
 ### Two things this case turned up
 
@@ -317,8 +319,11 @@ ownership); the registers ride in the checkpoint as `NSCBCRegisters`. Decomposit
 bit-identical on every state field, including a 400×64 grid whose
 `max_grid_size=32` splits the register faces tangentially across ranks, and
 so is a 2-D radial pulse on 16 boxes with every face characteristic (n1 vs
-n4, inviscid and viscous) — the case that exposed, and now gates, the
-cross-rank register reads described in the design note.
+n4, inviscid and viscous) — the case that exposed the cross-rank register
+reads described in the design note. These are manual checks: CI runs no
+restart or rank-count comparison, and its only register test
+(`nscbc-pulse2d-registers`) checks that a 10-step NDNR run with a signal on
+the faces completes.
 (Note the case GNUmakefile defaults to `USE_MPI=FALSE`; build with
 `USE_MPI=TRUE` before believing any `mpiexec` result, and compare
 plotfiles field-by-field — a multi-rank run shards `Cell_D`.)

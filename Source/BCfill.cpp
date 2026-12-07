@@ -2,6 +2,7 @@
 #include <limits>
 #include <string>
 #include <memory>
+#include <cmath>
 
 #include <AMReX_FArrayBox.H>
 #include <AMReX_Geometry.H>
@@ -81,21 +82,24 @@ nscbc_diag()
 // ---------------------------------------------------------------------------
 //  Boundary registers (Docs/NSCBC-boundary-registers-design.md).
 //
-//  Per-point state on the LEVEL-0 boundary-adjacent band of every domain
-//  face: the learned reference mean (an EMA of the outgoing acoustic
-//  invariant, tau = 3 t_a) and the ready-to-add composition terms derived
-//  from it once per advance.  The band of a
-//  face is a structured (SPACEDIM-1)-dimensional strip over the domain's
-//  tangential extent, so the whole store is one small flat device array
-//  indexed by face and flattened tangential index -- no MultiFab.  Each
-//  entry is updated by the one rank that owns its band cell, and the WHOLE
-//  store is then REPLICATED on every rank (one sum per characteristic face
-//  per advance; exactly one rank contributes each entry, so the sum is
-//  exact).  Replication is what the fill needs -- it reads band points
-//  other ranks own (the tangential rows beyond a periodic seam and the
-//  FAB's tangential ghost cells, and coarse-patch and corner-strip FABs are
-//  built away from the owner), and a zero there would silently make the
-//  boundary classical at that point and the answer decomposition-dependent
+//  Per-point state on the LEVEL-0 boundary-adjacent band of every
+//  characteristic (Inflow/UserBC) domain face: the learned reference mean (an
+//  EMA of the outgoing acoustic invariant, tau = 3 t_a) and the ready-to-add
+//  composition terms derived from it once per advance.  The band of a face is a
+//  structured (SPACEDIM-1)-dimensional strip over the domain's tangential
+//  extent, so the whole store is one flat device array indexed by face and
+//  flattened tangential index -- no MultiFab.  Its size is reg::ncomp doubles
+//  per level-0 face point of the registered faces, held on EVERY rank (plus a
+//  host copy at checkpoint and restart): e.g. two 512 x 512 faces take 2 x
+//  512^2 x 7 x 8 B = 29 MB per rank.  Each entry is updated by the one rank
+//  that owns its band cell, and the WHOLE store is then REPLICATED on every
+//  rank (one sum per characteristic face per advance; exactly one rank
+//  contributes each entry, so the sum is exact).  Replication is what the fill
+//  needs -- it reads band points other ranks own (the tangential rows beyond a
+//  periodic seam and the FAB's tangential ghost cells, and coarse-patch and
+//  corner-strip FABs are built away from the owner), and a zero there would
+//  silently make the boundary classical at that point and the answer
+//  decomposition-dependent
 //  -- and it is what keeps the EMA state when level-0 ownership changes
 //  (regrid, load balance, regrid_on_restart): the new owner already holds
 //  it.  The price is a store and a face-sized allreduce on every rank.
@@ -136,13 +140,18 @@ enum : int {
   init,      // 1 once this entry has been seeded
   ncomp
 };
+// The component layout, recorded in the checkpoint: bump it whenever the
+// components above change meaning or order, so that an older file re-seeds
+// rather than being reinterpreted.
+constexpr long layout_version = 1;
 } // namespace reg
 
 amrex::Gpu::DeviceVector<reg::real_t>* nscbc_reg_p = nullptr;
 amrex::Box nscbc_reg_dom; // the domain the store was sized for
+int nscbc_reg_faces = 0;  // and its faces (PeleC::nscbc_register_faces)
 
 long
-nscbc_reg_total(const amrex::Box& dom)
+nscbc_reg_total(const amrex::Box& dom, const int faces)
 {
   long total = 0;
   for (int idir = 0; idir < AMREX_SPACEDIM; ++idir) {
@@ -152,7 +161,11 @@ nscbc_reg_total(const amrex::Box& dom)
         ext *= dom.length(d);
       }
     }
-    total += 2 * ext; // lo and hi face
+    for (int side = 0; side < 2; ++side) {
+      if (((faces >> (2 * idir + side)) & 1) != 0) {
+        total += ext;
+      }
+    }
   }
   return total;
 }
@@ -164,7 +177,8 @@ nscbc_reg_total(const amrex::Box& dom)
 amrex::Gpu::DeviceVector<reg::real_t>&
 nscbc_registers(const amrex::Box& dom)
 {
-  const long want = nscbc_reg_total(dom) * reg::ncomp;
+  const int faces = PeleC::nscbc_register_faces();
+  const long want = nscbc_reg_total(dom, faces) * reg::ncomp;
   if (nscbc_reg_p == nullptr) {
     nscbc_reg_p = new amrex::Gpu::DeviceVector<reg::real_t>(want, 0.0);
     amrex::ExecOnFinalize([]() {
@@ -176,6 +190,7 @@ nscbc_registers(const amrex::Box& dom)
     nscbc_reg_p->resize(want, 0.0);
   }
   nscbc_reg_dom = dom;
+  nscbc_reg_faces = faces;
   return *nscbc_reg_p;
 }
 
@@ -193,11 +208,13 @@ nscbc_registers_peek(const amrex::Box& dom)
            : nullptr;
 }
 
-// Offset of face (idir, side) into the flat register array, and the
-// flattened tangential index of a band cell.  Both host- and device-safe,
-// domain passed explicitly so the device never touches globals.
+// Offset of face (idir, side) into the flat register array (registered
+// faces only, in the order of their bits), and the flattened tangential
+// index of a band cell.  Both host- and device-safe, domain and face mask
+// passed explicitly so the device never touches globals.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE long
-nscbc_reg_face_offset(const int idir, const int side, const amrex::Box& dom)
+nscbc_reg_face_offset(
+  const int idir, const int side, const amrex::Box& dom, const int faces)
 {
   long off = 0;
   for (int fd = 0; fd < AMREX_SPACEDIM; ++fd) {
@@ -211,7 +228,9 @@ nscbc_reg_face_offset(const int idir, const int side, const amrex::Box& dom)
       if ((fd == idir) && (s == side)) {
         return off;
       }
-      off += ext;
+      if (((faces >> (2 * fd + s)) & 1) != 0) {
+        off += ext;
+      }
     }
   }
   return off; // unreachable
@@ -222,9 +241,10 @@ nscbc_reg_index(
   const int idir,
   const int side,
   const amrex::IntVect& iv,
-  const amrex::Box& dom)
+  const amrex::Box& dom,
+  const int faces)
 {
-  long idx = nscbc_reg_face_offset(idir, side, dom);
+  long idx = nscbc_reg_face_offset(idir, side, dom, faces);
   long stride = 1;
   for (int d = 0; d < AMREX_SPACEDIM; ++d) {
     if (d != idir) {
@@ -248,6 +268,7 @@ struct PCHypFillExtDir
   // outflow).  Level-0 only -- see the register banner in this file.
   const reg::real_t* m_nscbc_reg{nullptr};
   int m_reg_mode{0};
+  int m_reg_faces{0}; // faces holding registers, bit 2*dir + side
   // TurbInflow fluctuations for the characteristic fill: a copy of the
   // layer-1 ghost velocities add_turb wrote, taken before the launch (the
   // fill overwrites those cells while other threads still need them).  One
@@ -270,6 +291,7 @@ struct PCHypFillExtDir
     amrex::Long* nscbc_diag,
     const reg::real_t* nscbc_reg = nullptr,
     const int reg_mode = 0,
+    const int reg_faces = 0,
     amrex::GpuArray<amrex::Array4<const amrex::Real>, 2 * AMREX_SPACEDIM> const&
       turb = {},
     const bool has_turb = false,
@@ -282,6 +304,7 @@ struct PCHypFillExtDir
       m_nscbc_diag(nscbc_diag),
       m_nscbc_reg(nscbc_reg),
       m_reg_mode(reg_mode),
+      m_reg_faces(reg_faces),
       m_turb(turb),
       m_has_turb(has_turb),
       m_covered(covered)
@@ -508,16 +531,24 @@ struct PCHypFillExtDir
       // outflow Target without a pressure is left without one, so the kernel
       // still counts it (target_incomplete) instead of relaxing toward a
       // near-vacuum dp_ac.
-      if (m_nscbc_reg != nullptr) {
-        const int side = (sgn > 0) ? 0 : 1;
+      const int reg_side = (sgn > 0) ? 0 : 1;
+      if (
+        (m_nscbc_reg != nullptr) &&
+        (((m_reg_faces >> (2 * idir + reg_side)) & 1) != 0)) {
+        const int side = reg_side;
         amrex::IntVect base_in = base;
         for (int d = 0; d < AMREX_SPACEDIM; ++d) {
           base_in[d] = wrap(d, base[d]);
         }
-        const long ridx = nscbc_reg_index(idir, side, base_in, geom.Domain());
+        const long ridx =
+          nscbc_reg_index(idir, side, base_in, geom.Domain(), m_reg_faces);
         if ((tgt.type == pc_nscbc::Type::inflow) && ((m_reg_mode & 1) != 0)) {
-          tgt.u[idir] +=
+          // Recorded in du_nri too: the kernel removes it again where the
+          // live state is supersonic inflow (the register's own guard
+          // is evaluated once, on the post-step state).
+          tgt.du_nri =
             static_cast<amrex::Real>(m_nscbc_reg[ridx + reg::u_minus]);
+          tgt.u[idir] += tgt.du_nri;
         }
         if (
           (tgt.type == pc_nscbc::Type::outflow) && ((m_reg_mode & 2) != 0) &&
@@ -864,8 +895,11 @@ pc_bcfill_hyp(
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
       auto bndryBoxLO = amrex::Box(amrex::adjCellLo(geom.Domain(), dir) & bx);
       if (bcr[1].lo()[dir] == amrex::BCType::ext_dir && bndryBoxLO.ok()) {
-        // Create box with ghost cells and set them to zero
-        amrex::IntVect growVect(PeleC::numGrow());
+        // Zero the band over the fill box's whole tangential extent: with
+        // the NSCBC pad (or an LES filter) the fill reaches beyond
+        // numGrow(), and the legacy bcnormal reads every band cell as
+        // turb_fluc.
+        amrex::IntVect growVect(bx.length().max());
         growVect[dir] = 0;
         const amrex::Box modDom = amrex::grow(geom.Domain(), growVect);
         const auto bndryBoxLO_ghost =
@@ -879,8 +913,11 @@ pc_bcfill_hyp(
 
       auto bndryBoxHI = amrex::Box(amrex::adjCellHi(geom.Domain(), dir) & bx);
       if (bcr[1].hi()[dir] == amrex::BCType::ext_dir && bndryBoxHI.ok()) {
-        // Create box with ghost cells and set them to zero
-        amrex::IntVect growVect(PeleC::numGrow());
+        // Zero the band over the fill box's whole tangential extent: with
+        // the NSCBC pad (or an LES filter) the fill reaches beyond
+        // numGrow(), and the legacy bcnormal reads every band cell as
+        // turb_fluc.
+        amrex::IntVect growVect(bx.length().max());
         growVect[dir] = 0;
         const amrex::Box modDom = amrex::grow(geom.Domain(), growVect);
         const auto bndryBoxHI_ghost =
@@ -928,10 +965,12 @@ pc_bcfill_hyp(
   // when a register consumer is enabled.
   const reg::real_t* reg_ptr = nullptr;
   int reg_mode = 0;
+  int reg_faces = 0;
   if (nscbc) {
     reg_mode = PeleC::nscbc_register_mode();
     if (reg_mode != 0) {
       reg_ptr = nscbc_registers_peek(geom.Domain());
+      reg_faces = nscbc_reg_faces;
     }
   }
 
@@ -967,7 +1006,7 @@ pc_bcfill_hyp(
   amrex::GpuBndryFuncFab<PCHypFillExtDir> hyp_bndry_func(
     PCHypFillExtDir{
       lprobparm, PeleC::turb_inflow.is_initialized(), nscbc, nscbc_prm, diag,
-      reg_ptr, reg_mode, turb_arr, has_turb, covered});
+      reg_ptr, reg_mode, reg_faces, turb_arr, has_turb, covered});
   hyp_bndry_func(bx, data, dcomp, numcomp, geom, time, bcr, bcomp, scomp);
 }
 
@@ -1006,29 +1045,60 @@ void
 PeleC::nscbc_check_nesting() const
 {
   const int pad = nscbc_border_pad();
-  if ((pad == 0) || (level < 2)) {
+  if ((pad == 0) || (level != 0)) {
     return;
   }
-  // The advance fills Sborder through the FillPatcher, which aborts on
+  // The advance (and the LES models) fill through FillPatch, which aborts on
   // levels above 1 unless the coarse data under the whole fill width lies
-  // inside the next-coarser level.  The pad widens that fill by one layer,
+  // inside the next-coarser level.  The pad widens those fills by one layer,
   // so a blocking factor that suffices without transverse terms may not
-  // suffice with them: say so now, not in the middle of the first step.
-  const int ng = numGrow() + nGrowF + pad;
+  // suffice with them.  Proper nesting depends only on the refinement ratio,
+  // the blocking factor, the fill width and the interpolater, so every level
+  // up to amr.max_level is checked here, from level 0, at startup and
+  // restart: not at the regrid, possibly hours in, that first builds it.
   const amrex::StateDescriptor& desc = desc_lst[State_Type];
   const amrex::IndexType ixt = amrex::IndexType::TheCellType();
-  if (!amrex::ProperlyNested(
-        crse_ratio, parent->blockingFactor(level), ng, ixt, desc.interp(0))) {
-    const amrex::IntVect bf =
-      amrex::AmrLevel::ProperBlockingFactor(*this, ng, ixt, desc, 0);
+  for (int lev = 2; lev <= parent->maxLevel(); ++lev) {
+    const amrex::IntVect& ratio = parent->refRatio(lev - 1);
+    // Widest fill on this level (unpadded): the advance's numGrow(), plus
+    // nGrowF as init_filters sets it when the advance fills that border
+    // (MOL always, CTU with do_hydro; Advance.cpp), and the dynamic
+    // Smagorinsky model's fill (les_dynamic_fill_width).
+    const Filter les_filter_lev(
+      les_filter_type,
+      static_cast<int>(les_filter_fgr * std::pow(ratio[0], lev)));
+    const int ngf =
+      (do_mol || do_hydro) ? les_filter_lev.get_filter_ngrow() : 0;
+    const int ng0 = amrex::max<int>(numGrow() + ngf, les_dynamic_fill_width());
+    const int ng = ng0 + pad;
+    const amrex::IntVect& bf0 = parent->blockingFactor(lev);
+    if (amrex::ProperlyNested(ratio, bf0, ng, ixt, desc.interp(0))) {
+      continue;
+    }
+    // bc_nscbc_beta = 1 drops the pad, which helps only if the unpadded
+    // fill nests; otherwise AMReX aborts on it at the level's first advance.
+    const bool unpadded_nests =
+      amrex::ProperlyNested(ratio, bf0, ng0, ixt, desc.interp(0));
+    // As AmrLevel::ProperBlockingFactor, for a level that may not exist yet.
+    amrex::IntVect bf = bf0;
+    for (int j = 0; j < 10; ++j) {
+      bf *= 2;
+      if (amrex::ProperlyNested(ratio, bf, ng, ixt, desc.interp(0))) {
+        break;
+      }
+    }
     amrex::Abort(
       "NSCBC: with pelec.bc_nscbc_beta < 1 the advance fills one extra ghost "
       "layer (" +
-      std::to_string(ng) + " in all), and level " + std::to_string(level) +
-      " is then not properly nested in level " + std::to_string(level - 1) +
-      ".  Increase amr.blocking_factor to at least " +
+      std::to_string(ng) + " in all), and level " + std::to_string(lev) +
+      " would then not be properly nested in level " + std::to_string(lev - 1) +
+      ".  Increase amr.blocking_factor (for that level) to at least " +
       std::to_string(bf.max()) +
-      ", reduce amr.max_level, or use bc_nscbc_beta = 1.");
+      (unpadded_nests ? ", reduce amr.max_level, or use bc_nscbc_beta = 1."
+                      : " or reduce amr.max_level (the unpadded fill of " +
+                          std::to_string(ng0) +
+                          " layers does not nest either, so "
+                          "bc_nscbc_beta = 1 would not help)."));
   }
 }
 
@@ -1217,6 +1287,26 @@ PeleC::nscbc_check_periodic_wrap()
     amrex::Gpu::hostToDevice, h_scale.begin(), h_scale.end(), d_scale.begin());
   const amrex::Real* scale = d_scale.data();
 
+  // The fill decides "covered -> legacy" at its base cell: beyond a wall in a
+  // non-periodic tangential direction that is the mirrored cell
+  // (reflect_even) or the clamped one (anything else), within the domain
+  // and the FAB (nscbc_fill).  The EB exclusion below uses the same rule.
+  amrex::GpuArray<int, AMREX_SPACEDIM> refl_lo{};
+  amrex::GpuArray<int, AMREX_SPACEDIM> refl_hi{};
+  amrex::GpuArray<int, AMREX_SPACEDIM> is_per{};
+  {
+    const amrex::BCRec& bc_rho = desc_lst[State_Type].getBC(URHO);
+    for (int e = 0; e < AMREX_SPACEDIM; ++e) {
+      refl_lo[e] =
+        static_cast<int>(bc_rho.lo(e) == amrex::BCType::reflect_even);
+      refl_hi[e] =
+        static_cast<int>(bc_rho.hi(e) == amrex::BCType::reflect_even);
+      is_per[e] = static_cast<int>(geom.isPeriodic(e));
+    }
+  }
+  const auto dlo = amrex::lbound(dom);
+  const auto dhi = amrex::ubound(dom);
+
   // Below this the boundary row near the seam is uniform to roundoff.
   const amrex::Real uniform_tol =
     100.0 * std::numeric_limits<amrex::Real>::epsilon();
@@ -1304,6 +1394,8 @@ PeleC::nscbc_check_periodic_wrap()
           auto const& vf = vfrac.const_array(mfi);
           const amrex::Box& fbx = mfi.fabbox();
           const amrex::Box& vbx = mfi.validbox();
+          const amrex::IntVect fab_lo = fbx.smallEnd();
+          const amrex::IntVect fab_hi = fbx.bigEnd();
 
           for (int h = 0; h < 2; ++h) {
             // The image pairs this FAB holds both halves of, within the
@@ -1320,11 +1412,35 @@ PeleC::nscbc_check_periodic_wrap()
                 const amrex::IntVect iv(AMREX_D_DECL(i, j, k));
                 const amrex::IntVect iw = iv + im;
                 // Over an EB-covered boundary cell the legacy fill owns the
-                // ghost (and may give it the zero body state's NaN).
+                // ghost (and may give it the zero body state's NaN).  That
+                // cell is the fill's base: mirrored or clamped into the
+                // domain and the FAB in non-periodic tangential directions.
                 amrex::IntVect bw = iw;
                 bw[idir] = N_pos;
+                bool legacy = false; // no valid row in the FAB: legacy owns
+                {
+                  const amrex::IntVect dl(AMREX_D_DECL(dlo.x, dlo.y, dlo.z));
+                  const amrex::IntVect dh(AMREX_D_DECL(dhi.x, dhi.y, dhi.z));
+                  for (int e = 0; e < AMREX_SPACEDIM; ++e) {
+                    if ((e == idir) || (is_per[e] != 0)) {
+                      continue;
+                    }
+                    int b = bw[e];
+                    if ((b < dl[e]) && (refl_lo[e] != 0)) {
+                      b = 2 * dl[e] - 1 - b;
+                    } else if ((b > dh[e]) && (refl_hi[e] != 0)) {
+                      b = 2 * dh[e] + 1 - b;
+                    }
+                    const int lo_in = amrex::max<int>(dl[e], fab_lo[e]);
+                    const int hi_in = amrex::min<int>(dh[e], fab_hi[e]);
+                    legacy = legacy || (lo_in > hi_in);
+                    bw[e] = amrex::min<int>(amrex::max<int>(b, lo_in), hi_in);
+                  }
+                }
                 const amrex::Dim3 b3 = bw.dim3();
-                if (vf.contains(b3.x, b3.y, b3.z) && !(vf(bw) > 0.0)) {
+                if (
+                  legacy ||
+                  (vf.contains(b3.x, b3.y, b3.z) && !(vf(bw) > 0.0))) {
                   return {
                     0.0, amrex::Long(0), 0.0, amrex::Long(0), amrex::Long(1)};
                 }
@@ -1459,6 +1575,7 @@ PeleC::nscbc_update_registers(const amrex::Real dt)
   const amrex::Box dom = geom.Domain();
   const amrex::MultiFab& S = get_new_data(State_Type);
   reg::real_t* rp = nscbc_registers(dom).data();
+  const int faces = nscbc_reg_faces;
 
   for (int idir = 0; idir < AMREX_SPACEDIM; ++idir) {
     const amrex::Real L_ref = geom.ProbHi(idir) - geom.ProbLo(idir);
@@ -1469,7 +1586,7 @@ PeleC::nscbc_update_registers(const amrex::Real dt)
       }
       // This face's whole register state, written here by the owner of
       // each band cell (zero elsewhere) and replicated by the sum below.
-      const long off = nscbc_reg_face_offset(idir, side, dom);
+      const long off = nscbc_reg_face_offset(idir, side, dom, faces);
       long npts = 1;
       for (int d = 0; d < AMREX_SPACEDIM; ++d) {
         if (d != idir) {
@@ -1521,7 +1638,7 @@ PeleC::nscbc_update_registers(const amrex::Real dt)
               eos.RTY2P(rho, T, Y, p);
               eos.RTY2Cs(rho, T, Y, c);
             };
-            const long ridx = nscbc_reg_index(idir, side, iv, dom);
+            const long ridx = nscbc_reg_index(idir, side, iv, dom, faces);
             const long t = ridx / reg::ncomp - off;
             // Hand this entry's state to the replication sum.
             auto publish = [&]() {
@@ -1600,6 +1717,9 @@ PeleC::nscbc_update_registers(const amrex::Real dt)
             // the Target velocity straight into the ghost (no outgoing
             // wave exists there to cancel; adding one feeds the boundary
             // cell's own fluctuation back into a fully specified inflow).
+            // This guard sees the post-step state only; a later fill that
+            // finds the point supersonic drops the correction itself
+            // (Target::du_nri).
             rp[ridx + reg::u_minus] =
               (u_out <= -c) ? 0.0 : n_sgn * 0.5 * dR_out;
             // NDNR: the outgoing-wave pressure p'_+ = 1/2 rho c (R_out - mean),
@@ -1649,12 +1769,18 @@ PeleC::nscbc_registers_checkpoint(const std::string& dir)
     amrex::Gpu::deviceToHost, regs.begin(), regs.end(), h.begin());
   if (amrex::ParallelDescriptor::IOProcessor()) {
     // Header: the element size (always sizeof(double), see reg::real_t; a
-    // file without it, or with another size, is not restored) and count.
+    // file without it, or with another size, is not restored), the count,
+    // the registered-face mask, and the component layout version.
     std::ofstream f(dir + "/NSCBCRegisters", std::ios::binary);
     const long esize = static_cast<long>(sizeof(reg::real_t));
     const long n = static_cast<long>(h.size());
+    const long faces = nscbc_reg_faces;
     f.write(reinterpret_cast<const char*>(&esize), sizeof(esize));
     f.write(reinterpret_cast<const char*>(&n), sizeof(n));
+    f.write(reinterpret_cast<const char*>(&faces), sizeof(faces));
+    f.write(
+      reinterpret_cast<const char*>(&reg::layout_version),
+      sizeof(reg::layout_version));
     f.write(
       reinterpret_cast<const char*>(h.data()),
       static_cast<std::streamsize>(n * sizeof(reg::real_t)));
@@ -1688,11 +1814,16 @@ PeleC::nscbc_registers_restart(const std::string& dir)
     std::ifstream f(dir + "/NSCBCRegisters", std::ios::binary);
     if (f.good()) {
       long esize = 0;
+      long faces = -1;
+      long layout = -1;
       f.read(reinterpret_cast<char*>(&esize), sizeof(esize));
       f.read(reinterpret_cast<char*>(&n_file), sizeof(n_file));
+      f.read(reinterpret_cast<char*>(&faces), sizeof(faces));
+      f.read(reinterpret_cast<char*>(&layout), sizeof(layout));
       if (
         f.good() && std::cmp_equal(esize, sizeof(reg::real_t)) &&
-        std::cmp_equal(n_file, h.size())) {
+        std::cmp_equal(n_file, h.size()) && (faces == nscbc_reg_faces) &&
+        (layout == reg::layout_version)) {
         f.read(
           reinterpret_cast<char*>(h.data()),
           static_cast<std::streamsize>(n_file * sizeof(reg::real_t)));
@@ -1714,7 +1845,8 @@ PeleC::nscbc_registers_restart(const std::string& dir)
           "NSCBC: the checkpoint's register file holds " +
           std::to_string(n_file) + " values, not the " +
           std::to_string(h.size()) +
-          " this domain needs (or an older layout, or could not be read); the "
+          " this domain needs (or other faces, an older layout, or could not "
+          "be read); the "
           "boundary "
           "registers re-seed on the first advance.");
       }
@@ -1725,6 +1857,21 @@ PeleC::nscbc_registers_restart(const std::string& dir)
     h.data(), static_cast<int>(h.size()),
     amrex::ParallelDescriptor::IOProcessorNumber());
   amrex::Gpu::copy(amrex::Gpu::hostToDevice, h.begin(), h.end(), regs.begin());
+}
+
+int
+PeleC::nscbc_register_faces()
+{
+  int mask = 0;
+  for (int idir = 0; idir < AMREX_SPACEDIM; ++idir) {
+    for (int side = 0; side < 2; ++side) {
+      const int t = (side == 0) ? phys_bc.lo(idir) : phys_bc.hi(idir);
+      if ((t == PCPhysBCType::inflow) || (t == PCPhysBCType::user_bc)) {
+        mask |= 1 << (2 * idir + side);
+      }
+    }
+  }
+  return mask;
 }
 
 pc_nscbc::Params
@@ -1755,12 +1902,14 @@ PeleC::nscbc_params(const int idir)
 int
 PeleC::nscbc_fill_depth() const
 {
-  // The ghost depth of the level's advance FillPatch: the state's own ghost
-  // cells, the hydro + explicit-filter border, and Sborder (which also
-  // carries the spray ghosts).
+  // The ghost depth of the level's widest FillPatch: the state's own ghost
+  // cells, the hydro + explicit-filter border, Sborder (which also carries
+  // the spray ghosts), and the dynamic Smagorinsky model's padded fill.
   return amrex::max<int>(
-    get_new_data(State_Type).nGrow(),
-    amrex::max<int>(numGrow() + nGrowF, Sborder.nGrow()));
+    amrex::max<int>(
+      get_new_data(State_Type).nGrow(),
+      amrex::max<int>(numGrow() + nGrowF, Sborder.nGrow())),
+    les_dynamic_fill_width() + nscbc_border_pad());
 }
 
 int

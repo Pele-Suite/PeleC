@@ -4,6 +4,10 @@
     ./chamber_qoi.py vent plenum [--sigma16 vent-sigma16] [--xvent 1.2]
                      [--xlo X] [--ymask ylo,yhi]
                      [--xvent2 X] [--xlo2 X] [--ymask2 ylo,yhi]
+                     [--tpeak-min T]
+
+The overpressure peak is the end-of-burn one: the maximum of the closed-end
+trace once the chamber is half burnt, or after --tpeak-min T [s] if given.
 
 --xvent/--xlo/--ymask define the chamber region of the first run (and of
 --sigma16).  The second run uses the same region unless any of --xvent2,
@@ -37,6 +41,7 @@ read, so plt*.old.* collision debris is ignored, and they are taken in step
 order (plt100000 after plt99975, not among plt10xxx).  Needs numpy and
 fielddump (Verification/NSCBCFields) on PATH or via FIELDDUMP.
 """
+import hashlib
 import os
 import re
 import subprocess
@@ -68,7 +73,9 @@ COLS = "t,dp_closed,dp_mean,burnt_frac,Vdot_vent,sigma_exp,Qburnt_vent"
 def extract(rundir, xvent, scratch, xlo_ch=None, ymask=None):
     """One row per plotfile, in time order: t, dp_closed, dp_mean,
     burnt_frac, Vdot_vent, sigma_exp, Qburnt_vent.  Cached beside (not
-    inside) the run directory, keyed on the region options.
+    inside) the run directory, keyed on the region options and on the
+    plotfiles themselves (names and Header modification times), so a rerun
+    into the same directory re-extracts.
 
     The progress variable is referenced to the fresh H2 mass fraction carried
     as a running maximum from plt00000 on, so a fully burnt chamber stays
@@ -82,18 +89,24 @@ def extract(rundir, xvent, scratch, xlo_ch=None, ymask=None):
     vfrac (no EB) has none.
     """
     cache = rundir.rstrip("/") + "-traces.csv"
-    key = f"key xvent={xvent!r} xlo={xlo_ch!r} ymask={ymask!r} cols={COLS}"
     plts = sorted((p for p in os.listdir(rundir)
                    if re.fullmatch(r"plt\d+", p)
                    and os.path.isdir(os.path.join(rundir, p))),
                   key=lambda p: int(p[3:]))
+    stamp = hashlib.sha1()
+    for p in plts:
+        hdr = os.path.join(rundir, p, "Header")
+        mt = os.stat(hdr).st_mtime_ns if os.path.exists(hdr) else 0
+        stamp.update(f"{p}:{mt};".encode())
+    key = (f"key xvent={xvent!r} xlo={xlo_ch!r} ymask={ymask!r} cols={COLS}"
+           f" plts={stamp.hexdigest()[:16]}")
     if os.path.exists(cache):
         with open(cache) as fh:
             ckey = fh.readline()[1:].strip()
         rows = np.loadtxt(cache, delimiter=",", ndmin=2)
         if ckey != key:
-            print(f"# cache {cache} was built with different options "
-                  f"({ckey}) -- re-extracting", file=sys.stderr)
+            print(f"# cache {cache} was built with different options or "
+                  f"plotfiles ({ckey}) -- re-extracting", file=sys.stderr)
         elif rows.shape[0] == len(plts):
             return rows[np.argsort(rows[:, 0], kind="stable")]
         else:
@@ -159,17 +172,40 @@ def extract(rundir, xvent, scratch, xlo_ch=None, ymask=None):
     return rows
 
 
+BURNT_PEAK = 0.5   # end-of-burn peak: searched where burnt_frac >= this
+TPEAK_MIN = None   # --tpeak-min: search from this time [s] instead
+
+
 def peak(tr):
-    """Time and value of the overpressure peak (parabolic through the
-    plotfile samples)."""
-    t, dp = tr[:, 0], tr[:, 1]
-    i = int(np.argmax(dp))
+    """Time and value of the END-OF-BURN overpressure peak (parabolic
+    through the plotfile samples): the maximum of dp_closed once the chamber
+    is at least BURNT_PEAK burnt, or after --tpeak-min if given.  A global
+    maximum would pick an early buildup hump instead (the plenum variant has
+    one near 0.6 ms, above its end-of-burn peak), and the peak shift and the
+    ring-down window would follow it into the burn."""
+    t, dp, bf = tr[:, 0], tr[:, 1], tr[:, 3]
+    if TPEAK_MIN is not None:
+        win = t >= TPEAK_MIN
+    else:
+        win = np.nan_to_num(bf) >= BURNT_PEAK
+    if not win.any():
+        print(f"# peak: no sample in the search window (burnt_frac >= "
+              f"{BURNT_PEAK} / --tpeak-min {TPEAK_MIN}); using the global "
+              f"maximum", file=sys.stderr)
+        win = np.ones_like(t, dtype=bool)
+    i0 = int(np.argmax(win))           # the window is [i0, end)
+    i = i0 + int(np.argmax(dp[i0:]))
     if 0 < i < len(t) - 1:
-        a, b, c = dp[i - 1], dp[i], dp[i + 1]
-        den = a - 2 * b + c
-        if den != 0.0:
-            s = 0.5 * (a - c) / den
-            return t[i] + s * (t[1] - t[0]), b - 0.25 * (a - c) * s
+        # Vertex of the parabola through the three samples, on their own
+        # (possibly non-uniform) spacing: a restart with another plot_per
+        # leaves the cadence uneven.
+        h0, h1 = t[i] - t[i - 1], t[i + 1] - t[i]
+        d0, d1 = (dp[i] - dp[i - 1]) / h0, (dp[i + 1] - dp[i]) / h1
+        curv = (d1 - d0) / (h0 + h1)          # half the second derivative
+        if curv < 0.0:
+            slope = d0 + curv * h0            # first derivative at t[i]
+            s = -slope / (2.0 * curv)
+            return t[i] + s, dp[i] + 0.5 * slope * s
     return t[i], dp[i]
 
 
@@ -264,6 +300,8 @@ def main():
     xvent2, xlo2, ymask2 = opt("--xvent2", float), opt("--xlo2", float), \
         opt("--ymask2", pair)
     s16dir = opt("--sigma16", str)
+    global TPEAK_MIN
+    TPEAK_MIN = opt("--tpeak-min", float)
     reg1 = (1.2 if xvent is None else xvent, xlo_ch, ymask)
     if xvent2 is None and xlo2 is None and ymask2 is None:
         reg2 = reg1

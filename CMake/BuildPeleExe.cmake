@@ -93,7 +93,7 @@ function(build_pele_exe pele_exe_name pele_physics_lib_name)
 
   if(PELE_PHYSICS_ENABLE_SPRAY)
     target_sources(${pele_exe_name} PRIVATE
-                   SprayParticlesInitInsert.cpp
+                   ${PELE_PROB_DIR}/SprayParticlesInitInsert.cpp
                    ${SRC_DIR}/Particle.cpp)
   endif()
 
