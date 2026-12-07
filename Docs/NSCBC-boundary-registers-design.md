@@ -9,7 +9,7 @@ the driver, and one of them failed in an instructive way.
 ## Why registers, ranked by measured need
 
 1. **Inlet injection fidelity.** Driver t3 (and its PeleC twin in
-   `NSCBC-Acoustic`, agreeing to 1–4%) measured what the value-relaxation
+   `NSCBC-Acoustic`, agreeing to about 1%) measured what the value-relaxation
    inlet does to an injected signal: nothing at `relax_u = 0`, an
    unfaithful K-dependent fraction off resonance (0.14 / 0.95 / 2.7 of
    target at relax_u 0.5 / 2 / 5), and collapse on a duct resonance at any
@@ -129,7 +129,7 @@ EB-covered band cells are skipped (never read by the fill).
 **Gates.** Driver: the t3 mode rows become gated (I_in ∈ [0.85, 1.15]
 across the matrix for register+FF; the classical rows stay as the
 baseline). PeleC: the `NSCBC-Acoustic` duct mode re-runs with `dudt` and
-the register — the cross-check standard is the 1–4% driver agreement the
+the register — the cross-check standard is the ~1% driver agreement the
 classical table already achieved. C1 (uniform state) and the full
 existing suite must be untouched with registers off — structurally
 guaranteed, still gated.
