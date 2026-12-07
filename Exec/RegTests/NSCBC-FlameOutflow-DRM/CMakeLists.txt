@@ -5,7 +5,9 @@
 # has Le(CH4) = 0.97 -- neutral -- so it settles the question, and its larger
 # expansion ratio makes it an independent test of the du_out/dn scaling.
 #
-# Sources are the parent case's; only the mechanism differs.
+# Sources are the parent case's, built from there; only the mechanism
+# differs.
+set(PELE_PROB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../NSCBC-FlameOutflow)
 set(PELE_PHYSICS_EOS_MODEL Fuego)
 set(PELE_PHYSICS_CHEMISTRY_MODEL drm19)
 set(PELE_PHYSICS_TRANSPORT_MODEL Simple)

@@ -2183,6 +2183,24 @@ PeleC::init_les()
   }
 }
 
+int
+PeleC::eb_max_grow_cells(const amrex::Amr& amr)
+{
+  // One layer beyond numGrow() at least, as before; then the widest filter
+  // ghost width over the levels, sized exactly as init_filters sizes it.
+  int ngf = 1;
+  if (use_explicit_filter) {
+    for (int lev = 0; lev <= amr.maxLevel(); ++lev) {
+      const int fgr =
+        (lev > 0) ? static_cast<int>(
+                      les_filter_fgr * std::pow(amr.refRatio(lev - 1)[0], lev))
+                  : les_filter_fgr;
+      ngf = amrex::max(ngf, Filter(les_filter_type, fgr).get_filter_ngrow());
+    }
+  }
+  return numGrow() + ngf + nscbc_border_pad();
+}
+
 void
 PeleC::init_filters()
 {

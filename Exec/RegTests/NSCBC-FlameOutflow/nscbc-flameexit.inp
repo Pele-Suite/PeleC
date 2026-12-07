@@ -12,7 +12,7 @@
 # 5e-4 s, and nothing needs to.  During transit the front must advect at
 # U - S_L with its wrinkle amplitude frozen (the decay times are 100x the
 # window); after the exit the exact solution is known outright -- a uniform
-# fresh stream at (U, p_amb, T_in) -- and any residual field is
+# fresh stream at (U, p_amb, T_fresh) -- and any residual field is
 # boundary-made.  measure with exit_metrics.py (see README.md).
 #
 # bc_nscbc_extrap_material stays OFF: with it on, the transit over-vents
@@ -43,7 +43,6 @@ pelec.bc_nscbc_extrap_temperature = 1
 pelec.bc_nscbc_extrap_material    = 0
 
 prob.pamb          = 1013250.0
-prob.phi_in        = -0.5
 prob.u_ratio       = 40.0
 prob.sheet_x       = 0.7
 prob.wrinkle_amp   = 0.04

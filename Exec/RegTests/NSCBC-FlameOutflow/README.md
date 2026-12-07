@@ -151,9 +151,9 @@ and what remains no longer scales with the relaxation. Why the remaining
 established; it smells like a shared floor, and nothing currently gates it.
 
 **σ = 16 with β_s = 1 is still the best absolute error, and β_s = 0
-overcorrects there.** +49 / 256 (eT = 0) and −139 / 286 (eT = 1) beat every
+overcorrects there.** +39 / 255 (eT = 0) and −139 / 286 (eT = 1) beat every
 other row's L2, at the known price of 28% reflection. Adding β_s = 0 on top
-pushes the mean through zero to −281 / −511: at high σ the relaxation is
+pushes the mean through zero to −282 / −511: at high σ the relaxation is
 already absorbing most of the chemical offset, and the source term then
 pushes past the mark — the 1-D S_p accounting is not exact against this
 tilted, 2-D front.
@@ -217,8 +217,8 @@ tell the two apart.
 
 Two checks that the formula is the right one rather than a plausible story:
 
-* It predicts a σ⁻¹ trend. Measured (β_s = 1, eT = 0): 2377 → 255 for
-  σ = 1 → 16, and 2074 → 1450 → 218 for σ = 1 → 4 → 16 in the pre-fix table,
+* It predicts a σ⁻¹ trend. Measured (β_s = 1, eT = 0): L2(Δp) 2397 → 255
+  for σ = 1 → 16, and 2074 → 1450 → 218 for σ = 1 → 4 → 16 in the pre-fix table,
   whose β_s = 0 rows differ from β_s = 1 by under 1%.
 * It predicts the offset is **grid-converged**, because δR₊ is a per-cell slope
   falling as 1/n_x while the anchoring carries 1/n_x explicitly. Measured
@@ -323,7 +323,7 @@ uniform state still comes back to 2×10⁻¹⁶, so nothing hyperbolic is given 
 
 Its measured effect is in the main matrix above: at β_s = 1 it buys 17% at
 σ = 1 (2377 → 1981) and trades mean for near-boundary structure at σ = 16
-(+49 → −139 mean, but L2(dT) in the boundary layer 4.6 → 2.7); combined with
+(+39 → −139 mean, but L2(dT) in the boundary layer 4.6 → 2.7); combined with
 the corrected β_s = 0 it is half of the closure pair that removes the
 σ-dependence outright. (An earlier version of this section quoted −69% at
 σ = 16 from β_s = 0 rows measured under the inverted source sign; those
@@ -391,7 +391,7 @@ keeps the parent's slope (51° tilt at the crossings) and the grid keeps the
 parent's dx. Physics fixes the truth during transit (the front must advect
 at U − S_L ≈ 889 cm/s with its wrinkle frozen; the decay times are 100× the
 window), and after the exit the exact solution is known outright: a uniform
-fresh stream at (U, p_amb, T_in). `exit_metrics.py` tracks both.
+fresh stream at (U, p_amb, T_fresh). `exit_metrics.py` tracks both.
 
 All characteristic rows below: β = 0.5, order 2, `extrap_temperature = 1`
 unless marked bare, `extrap_material = 0` (the shipped
@@ -445,7 +445,7 @@ outgoing L₊, measured from the interior, carries its share automatically;
 the bare incoming model supplies zero at p = p_target, so the unbalanced
 source integrates into overpressure until the relaxation cancels it —
 a standing offset ∝ S_p/K, i.e. ∝ σ⁻¹, which is exactly the measured
-2377 → 255 column and why σ = 16 was the only working configuration before
+L2(Δp) 2397 → 255 trend and why σ = 16 was the only working configuration before
 Phase 0. β_s = 0 adds the missing term (+S_p on L_in, Sutherland–Kennedy):
 the steady balance then closes AT p_target, and it is transit-safe because
 S_p is an instantaneous pointwise measurement that asserts nothing about

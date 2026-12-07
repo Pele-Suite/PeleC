@@ -88,7 +88,9 @@ def main():
     with tempfile.TemporaryDirectory() as scratch:
         rp, tr = plt_at(a.fielddump, a.ref, a.time, scratch)
         print(f"reference {rp}   t = {tr:.5g} s")
-        R = {v: dump(a.fielddump, rp, v, scratch)[0] for v in VARS}
+        R = {}
+        for v in VARS:
+            R[v], rm = dump(a.fielddump, rp, v, scratch)
 
         hdr = (f"{'case':<18} {'<dp>':>9} {'L2(dp)':>9} {'L2(dp) bl':>10} "
                f"{'max|dp|':>9} {'L2(dT) bl':>10} {'L2(du) bl':>10}")
@@ -97,23 +99,35 @@ def main():
         print("-" * len(hdr))
         prof = {}
         for d in a.runs:
+            # normpath: a tab-completed "runs/x/" has an empty basename
+            name = os.path.basename(os.path.normpath(d))
             fp, tt = plt_at(a.fielddump, d, a.time, scratch)
             if abs(tt - tr) > 0.02 * max(tr, 1e-300):
-                print(f"{os.path.basename(d):<18} SKIPPED: nearest plotfile is "
+                print(f"{name:<18} SKIPPED: nearest plotfile is "
                       f"at t = {tt:.4g}, reference is at {tr:.4g}")
                 continue
             Q = {}
             for v in VARS:
                 Q[v], m = dump(a.fielddump, fp, v, scratch)
             nx = m["nx"]
-            if R["pressure"].shape[1] < nx:
+            if rm["nx"] < nx:
                 sys.exit("reference domain is smaller than the test domain")
+            # Columns are compared by index, so the grids must coincide
+            # cell for cell: same rows, spacing and origin.
+            bad = [k for k in ("ny", "dx", "dy", "xlo", "ylo")
+                   if not np.isclose(m[k], rm[k], rtol=1e-9,
+                                     atol=1e-12 * max(rm["dx"], rm["dy"]))]
+            if bad:
+                sys.exit(f"{d}: grid differs from the reference in "
+                         + ", ".join(f"{k} ({m[k]:g} vs {rm[k]:g})"
+                                     for k in bad))
             bl = np.arange(nx) >= nx - a.layer
             dp = Q["pressure"] - R["pressure"][:, :nx]
             dT = Q["Temp"] - R["Temp"][:, :nx]
             du = Q["x_velocity"] - R["x_velocity"][:, :nx]
-            prof[os.path.basename(d)] = np.sqrt((dp ** 2).mean(axis=0))
-            print(f"{os.path.basename(d):<18} {dp.mean():9.1f} "
+            # keyed by the argument: two runs may share a basename
+            prof[d] = (name, np.sqrt((dp ** 2).mean(axis=0)))
+            print(f"{name:<18} {dp.mean():9.1f} "
                   f"{np.sqrt((dp**2).mean()):9.1f} "
                   f"{np.sqrt((dp[:, bl]**2).mean()):10.1f} "
                   f"{np.abs(dp).max():9.1f} "
@@ -124,7 +138,7 @@ def main():
             cells = [0, 1, 2, 4, 8, 16, 32, 64]
             print("\nrms_y(dp) vs cells in from the outflow:")
             print(f"{'':<18}" + "".join(f"{c:>9}" for c in cells))
-            for n, pr in prof.items():
+            for n, pr in prof.values():
                 print(f"{n:<18}" + "".join(
                     f"{pr[len(pr) - 1 - c]:9.1f}" for c in cells
                     if c < len(pr)))

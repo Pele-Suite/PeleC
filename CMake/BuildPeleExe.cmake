@@ -9,14 +9,20 @@ function(build_pele_exe pele_exe_name pele_physics_lib_name)
                           "${CLANG_TIDY_EXE};--config-file=${CMAKE_SOURCE_DIR}/.clang-tidy")
   endif()
 
+  # A case may build another case's problem sources (a mechanism variant)
+  # by setting PELE_PROB_DIR before include(BuildExeAndLib).
+  if(NOT DEFINED PELE_PROB_DIR)
+    set(PELE_PROB_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+  endif()
+
   target_sources(${pele_exe_name}
      PRIVATE
-       prob_parm.H
-       prob.H
-       prob.cpp
+       ${PELE_PROB_DIR}/prob_parm.H
+       ${PELE_PROB_DIR}/prob.H
+       ${PELE_PROB_DIR}/prob.cpp
   )
 
-  target_include_directories(${pele_exe_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_include_directories(${pele_exe_name} PRIVATE ${PELE_PROB_DIR})
   target_include_directories(${pele_exe_name} PRIVATE ${SRC_DIR})
   target_include_directories(${pele_exe_name} PRIVATE ${CMAKE_BINARY_DIR})
   target_include_directories(${pele_exe_name} PRIVATE ${CMAKE_SOURCE_DIR}/Source/Params/param_includes)

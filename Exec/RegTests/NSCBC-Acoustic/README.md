@@ -211,28 +211,31 @@ duct as the driver's `t1`/`t3`/`t5` modes (`Verification/NSCBC1D/README.md`:
 what the value-relaxation inlet does to injected signals), solved by PeleC's
 Godunov machinery instead of the mini solver. The banner prints the
 Doppler-corrected quarter-wave `f0` (865.1 Hz here); the matrix is relax_u ∈
-{0, 0.5, 2, 5} × f ∈ {0.8, 1.0, 1.2} f0. `duct_metrics.py` linearly detrends
-the inlet series before projecting — with relax_u small the mean is weakly
-anchored, and its wander otherwise leaks into a finite-window Fourier
+{0, 0.5, 2, 5} × f ∈ {0.8, 1.0, 1.2} f0. `duct_metrics.py` fits a linear
+trend jointly with the forcing-frequency sinusoid — with relax_u small the mean
+is weakly anchored, and its wander otherwise leaks into a finite-window Fourier
 projection as a spurious amplitude (measured: the leak read as I_u up to 0.73
-before detrending, on runs whose P_RMS field is zero).
+without the trend, on runs whose P_RMS field is zero). The fit must be joint:
+removing the line first absorbs the part of the sinusoid that is odd about the
+window centre, which read I_u up to 4% low.
 
 Measured I_u (achieved u′ amplitude at the inlet over the target amplitude),
 PeleC against driver:
 
 | relax_u | f/f0 | PeleC | driver |
 |---|---|---|---|
-| 0 | 0.8 / 1.0 / 1.2 | 0.000 / 0.000 / 0.000 | 0.011 / 0.013 / 0.016 |
-| 0.5 | 0.8 / 1.0 / 1.2 | 0.135 / 0.001 / 0.073 | 0.137 / 0.013 / 0.073 |
-| 2 | 0.8 / 1.0 / 1.2 | 0.912 / 0.008 / 0.241 | 0.949 / 0.010 / 0.244 |
-| 5 | 0.8 / 1.0 / 1.2 | 2.722 / 0.141 / 0.441 | 2.709 / 0.146 / 0.455 |
+| 0 | 0.8 / 1.0 / 1.2 | 0.000 / 0.000 / 0.000 | 0.000 / 0.000 / 0.000 |
+| 0.5 | 0.8 / 1.0 / 1.2 | 0.140 / 0.001 / 0.075 | 0.140 / 0.001 / 0.075 |
+| 2 | 0.8 / 1.0 / 1.2 | 0.948 / 0.008 / 0.248 | 0.949 / 0.010 / 0.245 |
+| 5 | 0.8 / 1.0 / 1.2 | 2.719 / 0.140 / 0.453 | 2.702 / 0.140 / 0.456 |
 
-And the t5 antinode amplitudes at relax_u = 2: P_RMS = 2823.5 / 1264.3 /
-813.4 dyn/cm² against the driver's 2819.4 / 1260.5 / 812.5 — 0.1–0.3%
+And the t5 antinode amplitudes at relax_u = 2: P_RMS = 2823.6 / 1264.4 /
+813.4 dyn/cm² against the driver's 2819 / 1260 / 812 — 0.1–0.3%
 agreement, with the standing-wave envelope correlation at 1.000 in every
 forced run. Two independent solvers and two independent implementations of
-the surrounding machinery agree to 1–4% on the deterioration index (several
-entries to the third digit) and to a few tenths of a percent on the
+the surrounding machinery agree to about 1% on the deterioration index
+(several entries to the third digit; the on-resonance values, ~0.01, to 0.002
+absolute) and to a few tenths of a percent on the
 standing-wave amplitudes. Every driver conclusion survives the plumbing:
 relax_u = 0 injects nothing, off-resonance injection is monotone in relax_u
 but faithful nowhere (2.7× overshoot at relax_u = 5), and on resonance the

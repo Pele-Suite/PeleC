@@ -152,8 +152,7 @@ read_pmf(const std::string& myfile)
     pos1 = pos2 + 1;
   }
 
-  amrex::Print() << variable_count << " variables found in PMF file"
-                 << std::endl;
+  amrex::Print() << variable_count << " variables found in PMF file\n";
   // for (int i = 0; i < variable_count; i++)
   //  amrex::Print() << "Variable found: " << pmf_names[i] <<
   //  std::endl;
@@ -162,7 +161,7 @@ read_pmf(const std::string& myfile)
   while (std::getline(iss, remaininglines)) {
     line_count++;
   }
-  amrex::Print() << line_count << " data lines found in PMF file" << std::endl;
+  amrex::Print() << line_count << " data lines found in PMF file\n";
 
   PeleC::h_prob_parm_device->pmf_N = line_count;
   PeleC::h_prob_parm_device->pmf_M = variable_count - 1;

@@ -170,7 +170,8 @@ reflected wave back upstream; it was failing to absorb the vortex cleanly,
 which is a different fault, and β is its fix.
 
 Use `prob.nscbc_inflow = 0` to leave the inflow to the ordinary `bcnormal` and
-isolate the outflow, which is how the third row above was obtained.
+isolate the outflow, which is how the hard-inflow + NSCBC-outflow 14× in the
+dial-sensitivity note above was obtained.
 
 ---
 

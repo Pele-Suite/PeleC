@@ -33,7 +33,9 @@ Chemistry_Model := drm19
 Transport_Model := Simple
 
 # GNU Make
-Bpack := ./Make.package
-Blocs := .
+# The problem sources are the parent case's, built from there; only the
+# mechanism differs.
+Bpack := ../NSCBC-FlameOutflow/Make.package
+Blocs := ../NSCBC-FlameOutflow
 PELE_HOME := ../../..
 include $(PELE_HOME)/Exec/Make.PeleC

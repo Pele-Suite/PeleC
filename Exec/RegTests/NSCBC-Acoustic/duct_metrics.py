@@ -3,9 +3,10 @@
 
     ./duct_metrics.py <rundir> --freq F [--t0 T] [--u0 U] [--amp A]
 
-Fourier-projects the inlet-column velocity and pressure at the forcing
-frequency over t > t0 (default 6 acoustic round trips), exactly as the
-driver's duct_forced() does, and accumulates P_RMS(x):
+Measures the inlet-column velocity and pressure amplitude at the forcing
+frequency over t > t0 (default 6 acoustic round trips), as the driver's
+duct_forced() does (that projection, plus a jointly fitted linear trend;
+see proj below), and accumulates P_RMS(x):
 
   I_u  = achieved u' amplitude at the inlet / target amplitude
   I_in = incoming-invariant (u + p/rho c) amplitude / ideal injector's 2A
@@ -80,14 +81,18 @@ def main():
     W = w.sum()
 
     def proj(sig):
-        # Linear detrend before projecting: with relax_u small the mean is
-        # weakly anchored and its slow wander leaks into a finite-window
-        # Fourier projection as a spurious amplitude at every frequency.
-        fit = np.polyfit(tm, sig, 1)
-        s0 = sig - np.polyval(fit, tm)
-        s = (2.0 / W) * np.sum(s0 * np.sin(om * tm) * w)
-        c = (2.0 / W) * np.sum(s0 * np.cos(om * tm) * w)
-        return np.hypot(s, c)
+        # Weighted least squares on [1, t, sin wt, cos wt] together: with
+        # relax_u small the mean is weakly anchored, and its slow wander
+        # would leak into a plain finite-window projection as a spurious
+        # amplitude.  The trend must be fitted JOINTLY with the sinusoid: a
+        # line removed first absorbs the part of the sinusoid that is odd
+        # about the window centre (up to ~4% of A over four periods).
+        tc = tm - tm.mean()
+        A = np.column_stack([np.ones_like(tc), tc, np.sin(om * tm),
+                             np.cos(om * tm)])
+        sw = np.sqrt(w)
+        coef = np.linalg.lstsq(A * sw[:, None], sig * sw, rcond=None)[0]
+        return np.hypot(coef[2], coef[3])
 
     amp_u = proj(Um[:, 0])
     amp_R = proj(Um[:, 0] + Pm[:, 0] / (RHO0 * C0))

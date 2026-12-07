@@ -7,11 +7,10 @@
 
 struct ProbParmDevice
 {
+  // The initial state is the PMF profile mapped onto the sheet, and both
+  // boundaries take their state from its ends (u_in, the inlet state):
+  // there is no phi/T/perturbation input.
   amrex::Real pamb = 1013250.0;
-  amrex::Real phi_in = -0.5;
-  amrex::Real T_in = 298.0;
-  amrex::Real vn_in = 0.2;
-  amrex::Real pertmag = 0.0;
 
   // Mean position of the flame sheet as a fraction of the domain
   // length, and the wrinkle amplitude and wavenumber.  The default parks the
@@ -54,7 +53,6 @@ struct ProbParmDevice
   int pmf_M = 0;
   bool pmf_do_average = false;
 
-  amrex::GpuArray<amrex::Real, NVAR> fuel_state = {{0.0}};
   amrex::Real* d_pmf_X = nullptr;
   amrex::Real* d_pmf_Y = nullptr;
 };

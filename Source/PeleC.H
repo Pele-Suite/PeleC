@@ -125,6 +125,10 @@ public:
   {
     return (bc_nscbc && (bc_nscbc_beta < 1.0)) ? 1 : 0;
   }
+  // EB grow cells Sborder needs on every level up to amr.max_level:
+  // numGrow(), the widest explicit-filter ghost width nGrowF (which
+  // init_filters scales with the level's refinement), and the NSCBC pad.
+  static int eb_max_grow_cells(const amrex::Amr& amr);
   static pc_nscbc::Params nscbc_params(int idir);
   // Report and reset the NSCBC fallback counters.  A silent fallback is a bug
   // that will not be found; this is how it surfaces.  `step` is the coarse

@@ -2,9 +2,9 @@
 
 Identical to `../NSCBC-FlameOutflow` in every respect except the mechanism and
 the flame: CH₄/air at φ = 0.75 under `drm19` instead of H₂/air at φ = 0.4 under
-`LiDryer`. The problem definition is *the parent case's* — `prob.H`, `prob.cpp`
-and `prob_parm.H` here are two-line forwarding headers — so the two cannot drift
-apart.
+`LiDryer`. The problem definition is *the parent case's* — the GNUmakefile and
+CMakeLists.txt here build `../NSCBC-FlameOutflow`'s `prob.H`, `prob.cpp` and
+`prob_parm.H` directly — so the two cannot drift apart.
 
 ```sh
 ./PeleC2d.gnu.ex nscbc-flameoutflow-drm.inp prob.nscbc_inflow=0
@@ -115,7 +115,7 @@ bit-identical across the closure change). The stronger the heat release,
 the more the term is worth, which is what a correctly-signed
 Sutherland–Kennedy cancellation must do.
 
-`β = 0.5` is worth more in CH₄ than in H₂ — 20% against 10% — which is
+`β = 0.5` is worth more in CH₄ than in H₂ — 25% against 18% — which is
 consistent: the stronger dilatation makes the tangential structure at the
 boundary stronger too.
 

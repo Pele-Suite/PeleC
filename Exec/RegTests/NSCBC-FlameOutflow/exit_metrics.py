@@ -10,7 +10,7 @@ The exit test has no shielded reference -- at u_ratio = 40 the exit takes
     Y_H peak per transverse row, parabola-refined, exactly as radicals.py
     does for the parent case.
   * AFTER the exit the exact solution is known outright: uniform fresh stream
-    at (U, p_amb, T_in).  Any residual field is boundary-made.  This is the
+    at (U, p_amb, T_fresh).  Any residual field is boundary-made.  This is the
     strongest metric in the file and needs no reference at all.
 
 Usage: exit_metrics.py rundir [rundir ...]

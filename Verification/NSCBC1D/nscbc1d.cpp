@@ -1772,9 +1772,12 @@ check_sustained_recirculation()
     Real rho = 0.0, e = 0.0;
     eos.PYT2RE(1.05 * cs.p0, Y, 500.0, rho, e);
     Real sN[NVAR], sg_off[NVAR], sg_on[NVAR];
-    // NaN until written, so a slot the fill drops cannot pass on stale data.
+    // NaN until written.  apply()'s sanitiser turns an unwritten (NaN) slot
+    // into a copy of the interior cell and counts it as floored, so the
+    // check below requires no floors as well as matching ghosts.
     std::fill_n(sg_off, NVAR, std::numeric_limits<Real>::quiet_NaN());
     std::fill_n(sg_on, NVAR, std::numeric_limits<Real>::quiet_NaN());
+    amrex::Long dg[pc_nscbc::Diag::count] = {0};
     set_state(sN, rho, -4.0, 500.0, Y); // |M| ~ 1e-4: a breath
     pc_nscbc::Params prm;
     prm.L_ref = cs.L;
@@ -1786,19 +1789,21 @@ check_sustained_recirculation()
       res.Y[k] = Y[k];
     }
     prm.backflow_material = false;
-    pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, res, prm, sg_off);
+    pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, res, prm, sg_off, dg);
     prm.backflow_material = true;
-    pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, res, prm, sg_on);
+    pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, res, prm, sg_on, dg);
     Real dmax = 0.0;
     for (int v = 0; v < NVAR; v++) {
       dmax = nmax(
         dmax, std::abs(sg_on[v] - sg_off[v]) /
                 std::max(std::abs(sg_off[v]), 1.0e-30));
     }
-    std::snprintf(buf, sizeof(buf), "max relative ghost difference %.2e", dmax);
+    std::snprintf(
+      buf, sizeof(buf), "max relative ghost difference %.2e, floored %lld",
+      dmax, static_cast<long long>(dg[pc_nscbc::Diag::floored]));
     check(
-      dmax < 1.0e-12, "the ramp is inert at breathing amplitudes (|M| ~ 1e-4)",
-      buf);
+      dmax < 1.0e-12 && dg[pc_nscbc::Diag::floored] == 0,
+      "the ramp is inert at breathing amplitudes (|M| ~ 1e-4)", buf);
   }
 }
 
@@ -1916,20 +1921,25 @@ check_diffusive_gradient()
   // anything on the hyperbolic side: a uniform state must still come back
   // exactly, at every layer.
   Real su[NVAR], sgu[NVAR];
-  std::fill_n(sgu, NVAR, std::numeric_limits<Real>::quiet_NaN());
+  // NaN-filled, with floors counted: a dropped slot would otherwise come
+  // back from the sanitiser as an exact copy of the uniform state.
+  amrex::Long dgu[pc_nscbc::Diag::count] = {0};
   set_state(su, rho_of(cs.T0), u0, cs.T0, Y);
   Real worst = 0.0;
   for (int layer = 1; layer <= 4; layer++) {
-    pc_nscbc::apply(su, su, su, 3, dx, 0, -1, layer, tgt, prm, sgu);
+    std::fill_n(sgu, NVAR, std::numeric_limits<Real>::quiet_NaN());
+    pc_nscbc::apply(su, su, su, 3, dx, 0, -1, layer, tgt, prm, sgu, dgu);
     for (int v = 0; v < NVAR; v++) {
       const Real ref = std::abs(su[v]) > 1.0e-30 ? std::abs(su[v]) : 1.0;
       worst = nmax(worst, std::abs(sgu[v] - su[v]) / ref);
     }
   }
-  std::snprintf(buf, sizeof(buf), "max rel ghost error = %.3e", worst);
+  std::snprintf(
+    buf, sizeof(buf), "max rel ghost error = %.3e, floored %lld", worst,
+    static_cast<long long>(dgu[pc_nscbc::Diag::floored]));
   check(
-    worst < 1.0e-12, "extrap_temperature still reproduces a uniform state",
-    buf);
+    worst < 1.0e-12 && dgu[pc_nscbc::Diag::floored] == 0,
+    "extrap_temperature still reproduces a uniform state", buf);
 }
 
 // C9: the ghost-pressure bias -- the mechanism blamed in
