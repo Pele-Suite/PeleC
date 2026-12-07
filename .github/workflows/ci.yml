@@ -664,11 +664,6 @@ jobs:
   Lint-clang-tidy:
     needs: Formatting
     runs-on: ubuntu-24.04
-    # Report-only while PeleC still has findings of these checks, which one
-    # PR per check family fixes: the job fails on a finding, but the run does
-    # not, so development's run (and the README badge) stays green. Once they
-    # are fixed, remove this and add the job back to CI-Status.
-    continue-on-error: true
     permissions:
       contents: read
       actions: read  # the clang-tidy databases of earlier runs
@@ -778,10 +773,8 @@ jobs:
   # checks never report and a PR requiring them waits forever; skipped jobs
   # pass here. It also fails when Detect-Changes fails, which would otherwise
   # skip every build. As PelePhysics' CI-Status.
-  # Lint-clang-tidy is left out while it is report-only (see its
-  # continue-on-error).
   CI-Status:
-    needs: [Detect-Changes, Formatting, CPU-GNUmake, NSCBC-Driver, CPU-CMake, CPU-CMake-SINGLE, GPU-Nvidia, GPU-AMD, GPU-Intel, Lint-codeql, Lint-codespell]
+    needs: [Detect-Changes, Formatting, CPU-GNUmake, NSCBC-Driver, CPU-CMake, CPU-CMake-SINGLE, GPU-Nvidia, GPU-AMD, GPU-Intel, Lint-codeql, Lint-codespell, Lint-clang-tidy]
     if: always()
     runs-on: ubuntu-latest
     steps:
