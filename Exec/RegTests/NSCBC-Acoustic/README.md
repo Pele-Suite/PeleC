@@ -261,8 +261,8 @@ TurbInflow inlet), so PeleC warns when both are on.
 
 | treatment | I_in | I_u | driver |
 |---|---|---|---|
-| feed-forward alone | 2.419 | 1.493 | 2.40 |
-| feed-forward + register (`bc_nscbc_nri=1`) | **0.996** | 0.611 | 1.031 / 0.660 |
+| feed-forward alone | 2.419 | 1.493 | 2.365 / 1.508 |
+| feed-forward + register (`bc_nscbc_nri=1`) | **0.996** | 0.611 | 0.986 / 0.611 |
 
 **NDNR** (outgoing-wave-excluded relaxation at outlets), the planar pulse of
 the main table, with R measured against the instantaneous domain mean as in
@@ -297,7 +297,7 @@ Any NDNR gate has to run for many register time constants (τ = 6 L/c).
 multiplies into a spurious wave. Forming the invariant with the
 instantaneous local impedance aliased the coherent 0.1% impedance
 oscillation in at signal amplitude — measured identically in both codes,
-I_in 1.03 → 1.61 (driver, `NSCBC1D_LOCAL_RC=1`) and 1.59 (PeleC). A slow-EMA
+I_in 0.99 → 1.55 (driver, `NSCBC1D_LOCAL_RC=1`) and 1.59 (PeleC). A slow-EMA
 reference `ρc` cured that but not the principle: a flame leaving through an
 NDNR outlet halves `ρc` at the face, and the single-EMA invariant read it as
 a 14% pressure wave (NSCBC-FlameOutflow, `nscbc-flameexit.inp` at σ = 16

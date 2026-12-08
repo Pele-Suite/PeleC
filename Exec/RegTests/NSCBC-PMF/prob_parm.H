@@ -7,7 +7,7 @@
 
 struct ProbParmDevice
 {
-  amrex::Real pamb = 1013250.0 * 100.0;
+  amrex::Real pamb = 1013250.0; // 1 atm, as the PMF table
   amrex::Real standoff = 0.0;
   int pmf_N = 0;
   int pmf_M = 0;

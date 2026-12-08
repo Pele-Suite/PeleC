@@ -162,7 +162,7 @@ bc_nscbc_order              int           2
 # reservoir; inappropriate for a duct exhausting into a plenum whose true mean
 # pressure is not the target.  bc_nscbc_sigma, bc_nscbc_beta and
 # bc_nscbc_beta_s are ignored on outflows when this is set (a value pin has no
-# slot for transverse or reaction-source terms).
+# slot for a rate term).
 bc_nscbc_pin_farfield       bool          false
 
 # Close the lambda_0 family at an outflow on TEMPERATURE rather than on the

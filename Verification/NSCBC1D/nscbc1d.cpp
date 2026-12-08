@@ -1284,14 +1284,17 @@ check_fallbacks()
     // An NRI register correction composed into the target (Target::du_nri,
     // as BCfill composes it before the regime is known) has no outgoing
     // wave to cancel here: the ghost takes the problem's velocity, not the
-    // composed one.
+    // composed one.  The interior runs at another supersonic velocity, so
+    // the check also pins the ghost to the Target rather than the interior.
     const Real du_reg = 5.0e2;
     sin_t.u[0] += du_reg;
     sin_t.du_nri = du_reg;
+    set_state(sN, rho, -9.0e4, cs.T0, Y);
     pc_nscbc::apply(sN, sN, sN, 3, dx, 0, -1, 1, sin_t, prm, sg, diag);
     const pc_nscbc::CellPrim qg2 = pc_nscbc::cell_primitives(sg);
     std::snprintf(
-      buf, sizeof(buf), "ghost u %.6g (problem target -8e4, composed %.6g)",
+      buf, sizeof(buf),
+      "ghost u %.6g (problem target -8e4, composed %.6g, interior -9e4)",
       qg2.u[0], sin_t.u[0]);
     check(
       std::abs(qg2.u[0] + 8.0e4) < 1.0e-9 * 8.0e4,

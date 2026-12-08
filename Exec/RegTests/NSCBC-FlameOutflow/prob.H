@@ -145,7 +145,9 @@ pmf(
 //  U - S_L = S_L, so the flame simply leaves, and there is no ignition kernel,
 //  no apex, and no steady-state to wait for.  The
 //  wrinkle x_f(y) = x0 + A cos(2 pi k y / Ly) with x0 on the outflow plane puts
-//  half the boundary in burnt gas and half in fresh, with the reaction zone
+//  half the boundary behind the sheet and half ahead of it (by temperature
+//  26 of 64 cells burnt for LiDryer: see nscbc-flameoutflow.inp), with the
+//  reaction zone
 //  passing through the boundary cells at the two crossings and the flame normal
 //  tilted up to atan(A k) ~ 52 deg away from the boundary normal there.  So a
 //  single configuration loads all three of the things the other cases cannot:

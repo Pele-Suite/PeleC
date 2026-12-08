@@ -81,8 +81,9 @@ pc_initdata(
   }
 
   if (prob_parm.probtype == 0) {
-    // Isentropic vortex.  beta is the circulation parameter; the velocity
-    // perturbation peaks at r = R with magnitude beta*u_mean/sqrt(e).
+    // Isentropic vortex.  beta = vortex_strength * u_mean; the velocity
+    // perturbation |u'| = beta (r/R) exp((1 - r^2/R^2)/2) peaks at r = R
+    // with magnitude beta.
     const amrex::Real R = prob_parm.vortex_radius * prob_parm.Lbox[1];
     const amrex::Real r2 = (dxv * dxv + dyv * dyv) / (R * R);
     const amrex::Real beta = prob_parm.vortex_strength * prob_parm.u_mean;

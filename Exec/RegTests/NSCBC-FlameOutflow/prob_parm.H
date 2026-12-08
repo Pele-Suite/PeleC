@@ -15,7 +15,9 @@ struct ProbParmDevice
   // Mean position of the flame sheet as a fraction of the domain
   // length, and the wrinkle amplitude and wavenumber.  The default parks the
   // mean sheet position exactly ON the outflow plane, so that half the boundary
-  // is burnt, half is fresh, and the reaction zone sits inside the boundary
+  // lies behind the sheet (burnt, up to where pmf_flame_loc sits in the
+  // table's flame: see nscbc-flameoutflow.inp), half ahead of it (fresh), and
+  // the reaction zone sits inside the boundary
   // cells at the two crossings from the first step.  At U = 2 S_L the sheet
   // then drifts out at S_L -- which is slow compared with the boundary
   // relaxation time, so it is effectively a stationary straddling flame over
@@ -45,7 +47,9 @@ struct ProbParmDevice
 
   // Coordinate of the flame in the 1-D PMF profile: the initial condition maps
   // that profile onto the sheet through the signed normal distance s,
-  // evaluating it at (pmf_flame_loc + s).
+  // evaluating it at (pmf_flame_loc + s).  3.0 is the preheat side of the
+  // LiDryer table (611 K; its T midpoint is 3.0143), kept for the published
+  // measurements; the DRM input sets its table's midpoint.
   amrex::Real pmf_flame_loc = 3.0;
 
   amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> L = {{1.0}};

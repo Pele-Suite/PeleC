@@ -187,8 +187,10 @@ amrex_probinit(
     // (cos(theta) < c0 over 2*pi - 2*acos(c0) of each period).
     const amrex::Real frac = 1.0 - std::acos(c0) / constants::PI();
     amrex::Print() << "     STRADDLES the outflow: " << 100.0 * frac
-                   << "% of the boundary is burnt, " << 100.0 * (1.0 - frac)
-                   << "% fresh, with the reaction zone crossing at 2 points\n";
+                   << "% of the boundary lies behind the sheet (x_f < x_out), "
+                   << 100.0 * (1.0 - frac)
+                   << "% ahead of it, with the reaction zone crossing at 2 "
+                      "points\n";
   } else if ((xmax <= xout) && (pp_d->u_in > pp_d->s_L)) {
     // Upstream and drifting toward the outflow (nscbc-flameexit.inp starts
     // here on purpose): the front arrives later, which is not a problem.

@@ -18,8 +18,9 @@ boundary copes.
 
 ## What this case is good for
 
-It is the only case in the suite that exercises the **inflow** path end to end
-against real chemistry and real transport — velocity, temperature and all nine
+It exercises the **inflow** path end to end against real chemistry and real
+transport (NSCBC-FlameOutflow and its DRM twin also run a characteristic
+inflow, with the flame at the outflow instead) — velocity, temperature and all nine
 species imposed as incoming characteristics, with the outgoing acoustic taken
 from the interior. It is a genuine reacting-flow regression for the boundary
 condition as a whole.

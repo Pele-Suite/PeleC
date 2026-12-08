@@ -276,9 +276,10 @@ if(PELE_DIM EQUAL 2)
   add_test_r(nscbc-acoustic-eb NSCBC-Acoustic)
   add_test_r(nscbc-covo NSCBC-COVO)
   add_test_r(nscbc-pulse2d NSCBC-COVO)
-  # Every other NSCBC test is still bitwise ambient at its faces after the
-  # ten steps; this one puts a signal on two faces and a corner, with the
-  # NDNR registers and the beta < 1 transverse terms (and pad) on.
+  # The acoustic tests and nscbc-pulse2d are still bitwise ambient at their
+  # faces after the ten steps (the flame cases are not, but run with the
+  # registers off); this one puts a signal on two faces and a corner, with
+  # the NDNR registers and the beta < 1 transverse terms (and pad) on.
   add_test_r(nscbc-pulse2d-registers NSCBC-COVO)
   add_test_r(nscbc-flameoutflow NSCBC-FlameOutflow)
   add_test_r(nscbc-pmf NSCBC-PMF)
