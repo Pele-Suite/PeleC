@@ -195,7 +195,11 @@ def peak(tr):
         win = np.ones_like(t, dtype=bool)
     i0 = int(np.argmax(win))           # the window is [i0, end)
     i = i0 + int(np.argmax(dp[i0:]))
-    if 0 < i < len(t) - 1:
+    # Refine only a true interior maximum of the window: at the window's
+    # first sample (a window opening on a falling edge) or at the trace's
+    # last, the parabola's vertex lies outside the samples and is an
+    # extrapolation, unbounded as the decline straightens.
+    if (i0 < i < len(t) - 1) and (dp[i - 1] <= dp[i] >= dp[i + 1]):
         # Vertex of the parabola through the three samples, on their own
         # (possibly non-uniform) spacing: a restart with another plot_per
         # leaves the cadence uneven.
@@ -204,8 +208,8 @@ def peak(tr):
         curv = (d1 - d0) / (h0 + h1)          # half the second derivative
         if curv < 0.0:
             slope = d0 + curv * h0            # first derivative at t[i]
-            s = -slope / (2.0 * curv)
-            return t[i] + s, dp[i] + 0.5 * slope * s
+            s = min(max(-slope / (2.0 * curv), -h0), h1)
+            return t[i] + s, dp[i] + slope * s + curv * s * s
     return t[i], dp[i]
 
 
@@ -242,7 +246,21 @@ def ringdown(tr, t_from, min_periods=3.0):
     t, dp = tr[m, 0], tr[m, 1]
     if len(t) < 8:
         return np.nan, np.nan, 0
-    dt = np.median(np.diff(t))
+    # The FFT bins and the one-period boxcar assume a uniform cadence; a
+    # restart with another plot_per breaks it.  Resample such a trace onto
+    # its finest spacing (linear: it adds no content, but keeps every
+    # sample and labels the frequencies right).
+    dts = np.diff(t)
+    dt = float(np.min(dts))
+    if not dt > 0:
+        raise SystemExit("ringdown: repeated sample times in the trace")
+    if np.max(dts) > 1.01 * dt:
+        print(f"# ringdown: plotfile spacing varies ({dt:.3g} to "
+              f"{np.max(dts):.3g} s); resampled onto {dt:.3g} s",
+              file=sys.stderr)
+        tu = t[0] + dt * np.arange(int(np.floor((t[-1] - t[0]) / dt)) + 1)
+        dp = np.interp(tu, t, dp)
+        t = tu
 
     def peak_freq(s):
         sp = np.abs(np.fft.rfft(s * np.hanning(len(s))))
