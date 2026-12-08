@@ -29,6 +29,8 @@ static inline bool bc_nscbc_pin_farfield = false;
 static inline bool bc_nscbc_extrap_temperature = false;
 static inline bool bc_nscbc_extrap_material = false;
 static inline bool bc_nscbc_backflow_material = false;
+static inline bool bc_nscbc_nri = false;
+static inline bool bc_nscbc_ndnr = false;
 static inline bool add_ext_src = false;
 static inline amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> external_forcing = {
   0.0};

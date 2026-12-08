@@ -33,13 +33,13 @@ to exercise check C7, which is skipped otherwise:
 
 ```sh
 cmake -S . -B build_lidryer -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer
-cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 76/76 (air: 71/71)
+cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 75/75 (air: 70/70)
 ```
 
 Two further build axes, both run in CI (the `NSCBC-Driver` job):
 
 ```sh
-cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 74/74: C16 gates
+cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 73/73: C16 gates
 cmake --build build_adv && ./build_adv/nscbc1d              # the passive-scalar path
 cmake -S . -B build_srk -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer -DPELE_EOS=SRK
 cmake --build build_srk && ./build_srk/nscbc1d              # 54/54 static checks
@@ -92,6 +92,7 @@ relationships rather than on hard-coded numbers.
 | **C15** | Reversal at an INFLOW (a chamber pushing back through its inlet): (a) the ghost is a *continuous* function of the interior normal velocity through `u_out = 0` — the material content hands over from the Target to the interior across a 1e-3 Mach band; (b) firmly reversed, the velocity relaxation still pulls toward the target, and the reversal is counted | The inflow switches to a zero-gradient copy at `u_out = 0`, an O(1) jump in ghost T, u and Y (the defect the outflow side already removed) |
 | **C16** | (passive-scalar build only) An inflow with `Target::passives` set imposes the passive scalars exactly; unset, the ghost keeps the interior values per unit mass — at a ghost density different from the interior's, so `pack_ghost`'s ρ_g/ρ_N scaling is exercised — and `passive_unset` is counted | Passive scalars at an inflow are silently zero-gradient: no information about them enters |
 | **C17** | NDNR over many register time constants: a vented closed duct (wall + outflow) with a uniform overpressure settles to the target over 60 L/c at σ = 1 and 16 (classical σ = 16 reported) | The register composition is a lagged loop on the mean pressure; the first NDNR form (relaxing on `p − EMA(p)`) passed every 1.6 L/c test and grew to O(1) here |
+| **C17b** | The NDNR register (`NdnrRegister`, PeleC's `nscbc_update_registers` form) under an impedance step: p and u held fixed at the outlet while ρc halves over 1e-5 s (T 300 → 1200 K) must give `dp` = 0; the single-EMA `u + p/ρc` form it replaced, run alongside, gives ~1e5 dyn/cm² and must (the scenario discriminates). Runs under SRK too | The register invariant is formed from one EMA of `u + p/ρc` again: a flame leaving through an NDNR outlet then reads as a 14% pressure wave (NSCBC-FlameOutflow) |
 
 C4 also measures the **inflow** reflection curve: R = 2.3% / 4.8% / 19% / 57% at `relax_u` = 0.5 / 2 / 10 / 50 — soft inlets swallow acoustics, stiff ones are walls; the default reflects under 5%. And the kernel now carries a **transit guard**: an advisory counter (`material structure`) that fires when |dS| > 5% of ρ per cell sits in an outflow boundary cell — the configuration whose crossing the σ = 0.25 default does not survive.
 
@@ -325,9 +326,12 @@ digits. Full design: `Docs/NSCBC-boundary-registers-design.md` (part 6/7).
 
 Two register footnotes. `./nscbc1d ndnr` is the outlet-side twin (gated):
 relaxing toward the register's EMA mean instead of the fixed far-field
-collapses the σ = 16 planar-pulse reflection 28.14% → 1.19% while keeping
-the anchor. And the register invariant is referenced to the *frozen
-ambient* ρc on purpose: `NSCBC1D_LOCAL_RC=1` re-runs t3 with the
+collapses the σ = 16 planar-pulse reflection 28.14% → 0.87% while keeping
+the anchor (PeleC's register, same form, in NSCBC-Acoustic: 30.10% → 0.90%).
+The register is PeleC's exactly — separate EMAs of `u_out` and `p`, never
+one EMA of `u + p/ρc`, which reads any impedance change as a wave (C17b).
+And the register invariant is referenced to the *frozen ambient* ρc on
+purpose: `NSCBC1D_LOCAL_RC=1` re-runs t3 with the
 instantaneous local impedance instead, degrading register+FF to
 I_in = 1.55 at relax_u = 2 — the mean p/(ρc) times the coherent impedance
 oscillation aliases into R₋ at signal amplitude. Kept as a runnable

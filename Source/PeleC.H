@@ -125,10 +125,21 @@ public:
   {
     return (bc_nscbc && (bc_nscbc_beta < 1.0)) ? 1 : 0;
   }
-  // EB grow cells Sborder needs on every level up to amr.max_level:
-  // numGrow(), the widest explicit-filter ghost width nGrowF (which
-  // init_filters scales with the level's refinement), and the NSCBC pad.
+  // EB grow cells the widest state fill needs on every level up to
+  // amr.max_level: Sborder's numGrow() plus the widest explicit-filter ghost
+  // width nGrowF (which init_filters scales with the level's refinement), or
+  // the dynamic Smagorinsky model's fill if wider, plus the NSCBC pad.
   static int eb_max_grow_cells(const amrex::Amr& amr);
+  // Unpadded ghost width of the dynamic Smagorinsky model's state fill
+  // (nGrowD + nGrowC + nGrowT + 1, LES.cpp), or 0 when that model is off.
+  static int les_dynamic_fill_width();
+  static int nscbc_register_mode()
+  {
+    return (bc_nscbc_nri ? 1 : 0) | (bc_nscbc_ndnr ? 2 : 0);
+  }
+  // Faces that hold boundary registers, bit 2*dir + side (0 = lo): the
+  // Inflow/UserBC faces, the only ones the update writes and the fill reads.
+  static int nscbc_register_faces();
   static pc_nscbc::Params nscbc_params(int idir);
   // Report and reset the NSCBC fallback counters.  A silent fallback is a bug
   // that will not be found; this is how it surfaces.  `step` is the coarse
@@ -148,22 +159,29 @@ public:
   // inside an OpenMP-parallel MFIter loop and must not allocate on first use.
   static void nscbc_init_diagnostics();
 
+  // Boundary registers (Docs/NSCBC-boundary-registers-design.md): the
+  // once-per-advance update, and checkpoint/restart of the register array.
+  void nscbc_update_registers(amrex::Real dt);
+  static void nscbc_registers_checkpoint(const std::string& dir);
+  void nscbc_registers_restart(const std::string& dir);
+
   // Warn when THIS refined level's grids touch a domain face that the
   // characteristic treatment can reach (Hard/UserBC): the extrapolation
   // stencil is level-local, so a fine patch on such a face makes the
   // boundary condition level-dependent.  Called from post_regrid,
   // post_init and post_restart; no-op on level 0 or when bc_nscbc is off.
-  // Also runs nscbc_check_nesting first.
+  // Also runs nscbc_check_nesting first (which acts on level 0 only).
   void nscbc_check_fine_faces() const;
-  // Abort when the NSCBC pad makes the advance's fill too wide for this
-  // level's blocking factor (FillPatcher proper nesting, levels >= 2).
+  // Abort when the NSCBC pad makes the widest advance or LES fill too wide
+  // for the blocking factor of any level 2..amr.max_level (FillPatch proper
+  // nesting).  Runs from level 0 only, so it covers levels not yet built.
   void nscbc_check_nesting() const;
 
   // Report the characteristic fill's periodicity: the worst mismatch between
   // a corner ghost cell and its image one period away along a periodic
   // tangential direction (expected 0: the transverse stencil does not cross
-  // the seam; see BCfill.cpp; a nonzero value is flagged).  Never aborts:
-  // non-finite pairs are counted and reported.
+  // the seam; see BCfill.cpp; a nonzero value is flagged).  Aborts on a
+  // non-finite ghost pair (outside EB-covered cells: a broken fill).
   // Runs once, from post_init or (after problem_post_restart) post_restart,
   // and only with transverse terms on (bc_nscbc_beta < 1) and a
   // characteristic face that has a periodic tangential direction.

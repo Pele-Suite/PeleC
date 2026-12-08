@@ -17,6 +17,13 @@ project(nscbcfields CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(AMReX REQUIRED)
+# A plotfile reader needs no GPU, and this file is plain C++ (no CUDA
+# language setup): point it at a CPU AMReX install.
+if(DEFINED AMReX_GPU_BACKEND AND NOT AMReX_GPU_BACKEND STREQUAL "NONE")
+  message(FATAL_ERROR
+    "fielddump: AMReX at ${AMReX_DIR} is a ${AMReX_GPU_BACKEND} build; "
+    "build against a CPU (AMReX_GPU_BACKEND=NONE) install instead")
+endif()
 add_executable(fielddump fielddump.cpp)
 if(TARGET AMReX::amrex_3d)
   target_link_libraries(fielddump PRIVATE AMReX::amrex_3d)

@@ -32,7 +32,7 @@ amrex's corner protocol recomputes on its strip equal their images exactly:
 check compares the corner pairs the solver reads (the advance pads its ghost
 band by one layer so the strip's far row, which loses a tangential
 neighbour, reaches no flux), skips EB-covered boundary cells, flags a nonzero
-mismatch, and counts non-finite ghosts rather than aborting. `prob.H` wraps the vortex
+mismatch, and aborts on a non-finite ghost. `prob.H` wraps the vortex
 across the periodic y, so the initial condition is periodic and the variation
 the check sees is the vortex's, not a jump at the seam. A zero variation means the measurement says nothing, which is what
 `nscbc-covo.inp` and `nscbc-acoustic.inp` give: their states are uniform along
