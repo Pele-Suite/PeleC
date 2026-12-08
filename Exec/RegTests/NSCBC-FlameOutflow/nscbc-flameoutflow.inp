@@ -7,8 +7,14 @@
 # downstream and needs no anchor.
 #
 # The mean sheet position sits exactly on the outflow plane (sheet_x = 1.0),
-# so half the boundary is burnt and half is fresh, with the reaction zone
-# inside the boundary cells at the two crossings.  That is what puts a live
+# so half the boundary lies behind the sheet and half ahead of it, with the
+# reaction zone inside the boundary cells at the two crossings.  The sheet is
+# table X = pmf_flame_loc = 3.0, on the preheat side of this table (611 K; the
+# T midpoint is at X = 3.0143, about two cells downstream), so at step 0 26 of
+# the 64 boundary cells (41%) are hotter than the midpoint, not 32.  It stays
+# at 3.0 because the README's and the guide's measurements were taken with it;
+# the DRM twin uses its own table's midpoint and gets 32 of 64.  The reaction
+# zone in the boundary cells is what puts a live
 # heat-release term and a strongly tilted flame normal into the boundary cell,
 # which is what bc_nscbc_beta_s and bc_nscbc_beta exist to handle.
 

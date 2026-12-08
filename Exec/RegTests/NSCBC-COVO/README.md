@@ -93,8 +93,8 @@ A Yee/Shu vortex carried at M = 0.2 from a subsonic inflow at x-lo to a subsonic
 outflow at x-hi, y periodic. A vortex is a pure vorticity/entropy structure: it
 carries essentially no acoustic content, so **an ideal boundary would let it
 leave in silence** and any pressure signal left in the domain afterwards was
-manufactured by the boundary. It is also the only test in this suite that
-exercises the **inflow** path end to end.
+manufactured by the boundary. It also exercises the **inflow** path end to
+end, as the reacting NSCBC-PMF and NSCBC-FlameOutflow(-DRM) cases do.
 
 This is the test that shows the current implementation's limit honestly.
 

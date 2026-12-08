@@ -2,10 +2,14 @@
 
 A wrinkled, unanchored premixed sheet (LiDryer, φ = 0.4 H₂/air, S_L = 22.8 cm/s)
 in a uniform stream at U = 2 S_L, with its mean position exactly on the outflow
-plane. Half the boundary is in burnt gas, half in fresh, and the reaction zone
-passes through the boundary cells at the two crossings — which is where the
+plane. Half the boundary lies behind the sheet, half ahead of it, and the
+reaction zone passes through the boundary cells at the two crossings — which is where the
 wrinkle slope is largest, so the flame normal there is tilted 51° off the
-boundary normal.
+boundary normal. (The sheet is the table's X = `pmf_flame_loc` = 3.0, on
+the preheat side of the LiDryer flame — 611 K, with the T midpoint at
+X = 3.0143 — so by temperature 26 of the 64 boundary cells start burnt, not
+32. It stays at 3.0 because every measurement below was taken with it; the
+DRM twin sets its own table's midpoint and gets 32 of 64.)
 
 ```sh
 ./PeleC2d.gnu.ex nscbc-flameoutflow.inp

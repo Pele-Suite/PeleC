@@ -59,14 +59,16 @@ Enable it with::
     pelec.bc_nscbc = 1
 
 and provide a ``bcnormal_nscbc`` hook in the problem's ``prob.H`` (see below). The switch alone does nothing: the
-treatment is applied only at boundary *points* for which that hook returns a live target, so a problem that does not
-provide it is unaffected. The hook must be a static member function of the struct that the problem's ``prob.H``
+treatment is applied only at boundary *points* for which that hook returns a live target, so a problem with a
+``Hard``/``UserBC`` face that does not provide it is unaffected (a problem with no such face is rejected, below). The hook must be a static member function of the struct that the problem's ``prob.H``
 aliases to ``ProblemSpecificFunctions`` (derived from ``DefaultProblemSpecificFunctions``); a free function of the
 same name is never called. It is consulted only on ``Hard``/``UserBC`` faces, so an outlet left ``FOExtrap`` stays
 first-order extrapolation. The run log names each face the treatment has reached, and warns if it reaches none.
 
 Some combinations are rejected at startup rather than run incorrectly:
 
+* ``bc_nscbc = 1`` with no ``Hard`` or ``UserBC`` face (fully periodic, or only walls and ``FOExtrap``): there is
+  nothing for the treatment to act on;
 * the rotating frame (``pelec.do_rf = 1``): the characteristic ghost does not carry the centrifugal energy term;
 * ``pelec.state_nghost > 0``: chemistry would be integrated in the ghost cells the boundary writes;
 * :math:`\beta_s < 1` without ``pelec.do_react = 1``, with ``pelec.chem_integrator = ReactorNull`` (which integrates
@@ -186,7 +188,9 @@ What a front crossing the outflow actually costs
 """"""""""""""""""""""""""""""""""""""""""""""""
 
 ``Exec/RegTests/NSCBC-FlameOutflow`` parks a wrinkled H\ :sub:`2`/air flame sheet on the outflow plane so that half
-the boundary is burnt, half is fresh, and the reaction zone lies in the boundary cells at the two crossings. Errors
+the boundary lies behind the sheet, half ahead of it, and the reaction zone lies in the boundary cells at the two
+crossings (the sheet is the table's X = 3.0, on the preheat side, so by temperature 26 of the 64 boundary cells start
+burnt). Errors
 below are against a reference whose outflow is 2.4 cm further downstream, outside the domain of dependence of the
 comparison region, so the difference is the outflow's own error. :math:`R` is the acoustic reflection at the same
 :math:`\sigma` from ``Verification/NSCBC1D``; ``eT`` is ``bc_nscbc_extrap_temperature``; all rows
@@ -375,9 +379,10 @@ turns :math:`dS = d\rho - dp/c^2` into :math:`du_{\rm mat} = -u\, dS / (\rho\,(1
 interior's :math:`u` and :math:`p` slopes exactly, killing the bias at *any* :math:`\sigma`; for pure acoustics the
 entropy bound vanishes and nothing changes (reflection, anchoring and the relaxation rate are unmoved in
 ``Verification/NSCBC1D``). Check C11 gates it on a manufactured flame — a sustained velocity/density ramp with an exact
-steady solution straddling the outflow: the entropy closure drifts by :math:`15707\ {\rm dyn/cm^2}` while the boundary
-equilibrates and distorts :math:`\partial u/\partial n` at the face to 175% of its exact value; with this flag the drift
-is :math:`3175` and the face gradient stays within the band a ghost fill of the *exact* continuation also occupies.
+steady solution straddling the outflow: in 0.7 relaxation times the entropy closure drifts by
+:math:`22358\ {\rm dyn/cm^2}` and lets :math:`\partial u/\partial n` at the face fall to 78% of its exact value (348
+against 449); with this flag the drift is :math:`3175` and the face gradient 98% (440), beside the 438 that a ghost
+fill of the *exact* continuation gives.
 
 Measured in ``Exec/RegTests/NSCBC-FlameOutflow`` (quasi-frozen front on the outflow, :math:`\sigma = 1`): a few
 percent alone — the extrapolation bias is real and exactly reproducible, but it is not what dominates a reacting
@@ -464,7 +469,7 @@ Registers live on level 0 only: a refined level touching a characteristic face f
 fine-face warning says so; keep refinement off characteristic faces anyway). They ride in checkpoints, and the
 whole store is replicated on every rank, so every fill reads the same registers whatever the decomposition
 (measured bit-identical n1 vs n4 and n6, and across a restart on a different rank count; manual checks, not CI).
-The price is a store of the characteristic (``Inflow``/``UserBC``) faces' level-0 skin on every rank, seven
+The price is a store of the characteristic (``Hard``/``UserBC``, inlets and outlets alike) faces' level-0 skin on every rank, seven
 doubles per face point (29 MB per rank for two 512² faces), and one face-sized reduction per advance; periodic,
 wall and ``FOExtrap`` faces hold none. That does not scale without limit (see
 ``Docs/NSCBC-boundary-registers-design.md``). The registers update once

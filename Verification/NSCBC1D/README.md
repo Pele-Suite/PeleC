@@ -33,13 +33,13 @@ to exercise check C7, which is skipped otherwise:
 
 ```sh
 cmake -S . -B build_lidryer -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer
-cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 75/75 (air: 70/70)
+cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 76/76 (air: 71/71)
 ```
 
 Two further build axes, both run in CI (the `NSCBC-Driver` job):
 
 ```sh
-cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 73/73: C16 gates
+cmake -S . -B build_adv -DAMReX_DIR=... -DPELE_NUM_ADV=2    # 74/74: C16 gates
 cmake --build build_adv && ./build_adv/nscbc1d              # the passive-scalar path
 cmake -S . -B build_srk -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer -DPELE_EOS=SRK
 cmake --build build_srk && ./build_srk/nscbc1d              # 54/54 static checks

@@ -57,10 +57,10 @@ architecture proposed for PeleC; the kernel stayed pure throughout.
 
 | inlet model | I_in over the 9-point matrix (3 K × 3 f) |
 |---|---|
-| classical value relaxation | 0.07 – 4.7, K- and f-dependent, resonance-wild |
-| NRI register alone | 0.22 – 0.95 |
-| `dudt` feed-forward alone | 0.85 – 5.24 (overshoots with K) |
-| **register + feed-forward** | **0.89 – 1.08, including on resonance** |
+| classical value relaxation | 0.12 – 4.7, K- and f-dependent, resonance-wild |
+| NRI register alone | 0.13 – 0.92 |
+| `dudt` feed-forward alone | 0.86 – 5.24 (overshoots with K) |
+| **register + feed-forward** | **0.94 – 1.03, including on resonance** |
 
 Three findings:
 
@@ -154,8 +154,8 @@ the domain; a MultiFab would buy distributed ownership at the price of
 FillPatch-adjacent machinery, and the skin is small enough (≲1 MB at
 chamber resolution) to replicate. That does not scale without limit: every
 rank holds the whole store, 7 doubles per boundary point of every
-characteristic (Inflow/UserBC) face — periodic, wall and outflow faces get
-none — and the update sums each such face's store across ranks once per
+characteristic (`Hard`/`UserBC`, inlets and outlets alike) face — periodic,
+wall and `FOExtrap` faces get none — and the update sums each such face's store across ranks once per
 advance: about 235 MB per 2048² face (1.4 GB per rank for a 2048³ box with
 every face characteristic). Components:
 `{ema_u, ema_p, u_minus, dp_ac, trend_dS, ema_rhoc, init}`. One pair of EMAs
@@ -171,7 +171,7 @@ Three lessons were paid for in measurement:
   formed whole turns any change of the impedance into a spurious wave. It
   was paid for twice. With the instantaneous local `ρc`, the coherent 0.1%
   impedance oscillation aliased in at signal amplitude (driver with
-  `NSCBC1D_LOCAL_RC=1`: I_in 1.03 → 1.61; PeleC 1.59); referencing a
+  `NSCBC1D_LOCAL_RC=1`: I_in 0.99 → 1.55; PeleC 1.59); referencing a
   slow-EMA `ρc` (`ema_rhoc`) cured that (0.970) but kept the product on the
   EMA's drift and on any genuine change of the impedance — a flame leaving
   through an NDNR outlet halves `ρc` at the face, which read as a 14%
@@ -202,7 +202,7 @@ Three lessons were paid for in measurement:
   formulation and the `ema_pplus` this note had proposed.
 
 Gates, all green: driver t3 register+FF I_in ∈ [0.85, 1.15] across the
-matrix; PeleC duct NRI point I_in = 0.996 (driver 1.031); PeleC planar
+matrix; PeleC duct NRI point I_in = 0.996 (driver 0.986); PeleC planar
 σ = 16 NDNR 30.10% → 0.90% with the mean held to 9 ppm, and settled to
 1.9e-9 of ambient over 40 L/c (1.24%, 12 ppm and 1.2e-7 with the single-EMA
 invariant); restart bit-identity with `NSCBCRegisters` in the checkpoint,
