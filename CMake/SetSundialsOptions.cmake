@@ -15,6 +15,10 @@ set(ENABLE_HIP ${PELE_ENABLE_HIP})
 set(ENABLE_SYCL ${PELE_ENABLE_SYCL})
 set(EXAMPLES_ENABLE_C OFF)
 set(EXAMPLES_ENABLE_CXX OFF)
+# SUNDIALS 7.9 installs its examples by default, which makes a test_install
+# target that clashes with AMReX's (CMake configure fails). Earlier SUNDIALS
+# ignores this option.
+set(SUNDIALS_ENABLE_EXAMPLES_INSTALL OFF)
 if(ENABLE_CUDA)
   set(EXAMPLES_ENABLE_CUDA OFF)
   set(BUILD_SUNMATRIX_CUSPARSE ON)
