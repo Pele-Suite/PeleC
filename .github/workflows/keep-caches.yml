@@ -20,13 +20,13 @@ jobs:
       # gh cache list
       actions: read
       contents: read
-    uses: Pele-Suite/PelePhysics/.github/workflows/keep-caches.yml@080c83d5a793e2a9b556402b2a2101554cd93231
+    uses: Pele-Suite/PelePhysics/.github/workflows/keep-caches.yml@a190398a3a1c65738a7e28e62849be462e700e40
   # CPU-CMake's MetaPhysicL and MASA install
   KeepMASA:
     permissions:
       actions: read
       contents: read
-    uses: Pele-Suite/PelePhysics/.github/workflows/keep-caches.yml@080c83d5a793e2a9b556402b2a2101554cd93231
+    uses: Pele-Suite/PelePhysics/.github/workflows/keep-caches.yml@a190398a3a1c65738a7e28e62849be462e700e40
     with:
       key-prefix: masa-
       path: ~/.cache/masa-install
