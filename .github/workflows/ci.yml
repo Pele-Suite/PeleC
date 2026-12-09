@@ -48,7 +48,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: Pele-Suite/PelePhysics/.github/workflows/detect-changes.yml@72ca06e2c00e66a8d149f7f6fa7909c3f8651a76
+    uses: Pele-Suite/PelePhysics/.github/workflows/detect-changes.yml@080c83d5a793e2a9b556402b2a2101554cd93231
 
   Formatting:
     needs: Detect-Changes
@@ -582,8 +582,8 @@ jobs:
       - name: Setup
         run: |
           echo "NPROCS=$(nproc)" >> $GITHUB_ENV
-      # PelePhysics' script: AMReX's ROCm install (ROCm 7.2.4, after freeing
-      # disk space), with ROCm on PATH for the later steps.
+      # PelePhysics' script: AMReX's ROCm install (ROCm 7.2.4, only the
+      # packages the Pele builds use), with ROCm on PATH for the later steps.
       - name: Dependencies
         run: ${{github.workspace}}/Submodules/PelePhysics/.github/workflows/dependencies/dependencies_hip.sh
       - *setup_ccache

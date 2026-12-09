@@ -18,4 +18,4 @@ jobs:
       # gh cache delete
       actions: write
       contents: read
-    uses: Pele-Suite/PelePhysics/.github/workflows/cleanup-cache.yml@72ca06e2c00e66a8d149f7f6fa7909c3f8651a76
+    uses: Pele-Suite/PelePhysics/.github/workflows/cleanup-cache.yml@080c83d5a793e2a9b556402b2a2101554cd93231
