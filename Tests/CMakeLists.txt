@@ -71,7 +71,8 @@ macro(setup_test)
       set(RUNTIME_OPTIONS "${RUNTIME_OPTIONS} amr.plot_files_output=0")
     endif()
 
-    # FPE traps when AMReX is built for them (AMReX_TESTING)
+    # FPE traps when the code is built for them (AMReX_TESTING, or a GCC
+    # Debug build), and not on macOS: PelePhysics' pele_fpe_options
     pele_fpe_options(fpe)
     list(JOIN fpe " " fpe)
     set(RUNTIME_OPTIONS "${RUNTIME_OPTIONS} ${fpe}")
