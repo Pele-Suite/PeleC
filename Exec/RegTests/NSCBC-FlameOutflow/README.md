@@ -12,9 +12,13 @@ X = 3.0143 — so by temperature 26 of the 64 boundary cells start burnt, not
 DRM twin sets its own table's midpoint and gets 32 of 64.)
 
 ```sh
-./PeleC2d.gnu.ex nscbc-flameoutflow.inp
-./PeleC2d.gnu.ex nscbc-flameoutflow.inp pelec.bc_nscbc_sigma=16.0   # see below
+./PeleC2d.<comp>.ex nscbc-flameoutflow.inp
+./PeleC2d.<comp>.ex nscbc-flameoutflow.inp pelec.bc_nscbc_sigma=16.0   # see below
 ```
+
+`<comp>` is the GNU make build's compiler suffix (`gnu`, `llvm`, ...); build
+with `make -j TPL && make -j` here. A CMake build names the executable
+`PeleC-NSCBC-FlameOutflow` instead.
 
 For the measured table below every run, reference included, stops at the
 comparison time (the final plotfile is written at exactly `stop_time`) with
@@ -23,12 +27,12 @@ the hard-Dirichlet inlet, each into its own directory; a table row adds its
 
 ```sh
 COMMON="stop_time=2.4e-5 prob.nscbc_inflow=0 pelec.bc_nscbc_beta=0.5"
-./PeleC2d.gnu.ex nscbc-flameoutflow.inp $COMMON amr.plot_file=runs/sigma1/plt
-./PeleC2d.gnu.ex nscbc-flameoutflow.inp $COMMON amr.plot_file=runs/sigma16/plt \
+./PeleC2d.<comp>.ex nscbc-flameoutflow.inp $COMMON amr.plot_file=runs/sigma1/plt
+./PeleC2d.<comp>.ex nscbc-flameoutflow.inp $COMMON amr.plot_file=runs/sigma16/plt \
     pelec.bc_nscbc_sigma=16.0 pelec.bc_nscbc_extrap_temperature=1
 # shielded reference: outflow 2.4 cm downstream, same dx, sheet still at x = 0.6
 # (prob.sheet_x is a fraction of ProbHi - ProbLo: 0.2 x 3.0 = 0.6)
-./PeleC2d.gnu.ex nscbc-flameoutflow.inp $COMMON amr.plot_file=runs/ref/plt \
+./PeleC2d.<comp>.ex nscbc-flameoutflow.inp $COMMON amr.plot_file=runs/ref/plt \
     geometry.prob_hi="3.0 0.4" amr.n_cell="480 64" prob.sheet_x=0.2
 ./measure.py --ref runs/ref runs/sigma1 runs/sigma16 --fielddump .../fielddump
 ```
@@ -427,6 +431,12 @@ closure. What changed everywhere is the reversal-dominated late evolution
 Wrinkle amplitude holds at ≈ 0.034 in every completing run while the full 32
 rows track the front, decaying only as rows leave the domain, so the wrinkle
 column of the old table is subsumed by "front".
+
+With the NDNR outlet register on as well (`pelec.bc_nscbc_ndnr = 1`), the
+σ = 16, β_s = 0 row's post-exit extreme reads −1,062 against the −432 above.
+That is the figure the BoundaryConditions chapter quotes. The register, and why
+it must not read the crossing front as a wave, are described in
+`../NSCBC-Acoustic/README.md` and `Docs/NSCBC-boundary-registers-design.md`.
 
 What the corrected table says, in order of importance.
 

@@ -7,9 +7,13 @@ flame relative to the outflow; the domain is fixed so that `L_ref`, and hence th
 relaxation rate `K = σ(1−M²)c/L`, is identical in every run.
 
 ```sh
-./PeleC2d.llvm.ex nscbc-pmf.inp prob.standoff=-2.0    # flame 1.0 cm from the outflow
-./PeleC2d.llvm.ex nscbc-pmf.inp prob.standoff=-1.2    # 0.2 cm
+./PeleC2d.<comp>.ex nscbc-pmf.inp prob.standoff=-2.0    # flame 1.0 cm from the outflow
+./PeleC2d.<comp>.ex nscbc-pmf.inp prob.standoff=-1.2    # 0.2 cm
 ```
+
+`<comp>` is the GNU make build's compiler suffix (`gnu`, `llvm`, ...); build
+with `make -j TPL && make -j` here. A CMake build names the executable
+`PeleC-NSCBC-PMF` instead.
 
 The flame is effectively stationary over the run: at S_L ≈ 23 cm/s it travels
 2×10⁻³ cm in 10⁻⁴ s, while the acoustic transit is 2.5×10⁻⁵ s. It is a

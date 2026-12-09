@@ -1,6 +1,5 @@
 # Analysis tooling for the multi-dimensional NSCBC tests
-# (Exec/RegTests/NSCBC-COVO, NSCBC-Acoustic, NSCBC-FlameOutflow, which arrive
-# in part 5/7 of the NSCBC PR series).
+# (Exec/RegTests/NSCBC-COVO, NSCBC-Acoustic, NSCBC-FlameOutflow).
 #
 #   cmake -S . -B build   -DAMReX_DIR=<amrex-2d-install>/lib/cmake/AMReX
 #   cmake -S . -B build3d -DAMReX_DIR=<amrex-3d-install>/lib/cmake/AMReX
