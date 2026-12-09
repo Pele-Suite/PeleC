@@ -273,27 +273,30 @@ jobs:
         build_type: [Release, Debug]
         dim: [2, 3]
         include:
+          # macOS: built only, as in PelePhysics' CI: macOS runners are slow
+          # and few, and the tests and the reference comparison run on Ubuntu.
           - os: macos-latest
             install_deps: brew install open-mpi libtool automake ccache
             procs: $(sysctl -n hw.ncpu)
-            reference_comparison: ON
+            build_only: true
           - os: ubuntu-24.04
             # AMReX's script (compilers, OpenMPI), and libtool for MASA
             # The shell's GITHUB_WORKSPACE: github.workspace is empty when the
             # matrix is evaluated, before the job has a runner.
             install_deps: ${GITHUB_WORKSPACE}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/dependencies.sh && sudo apt-get install -y libtool-bin
             procs: $(nproc)
-            reference_comparison: OFF
           - build_type: Release
             ctest_args: -LE no-ci
+            reference_comparison: ON
           - build_type: Debug
             ctest_args: -R eb-c12
         exclude:
           - os: macos-latest
             build_type: Debug
     env:
-      # Compare with development, except on development itself.
-      DO_REF_COMPARE: ${{matrix.reference_comparison == 'ON' && github.ref != 'refs/heads/development'}}
+      # Compare with development (Ubuntu Release), except on development
+      # itself.
+      DO_REF_COMPARE: ${{matrix.reference_comparison == 'ON' && !matrix.build_only && github.ref != 'refs/heads/development'}}
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}-${{matrix.os}}-${{matrix.dim}}-${{matrix.build_type}}
       CTEST_ARGS: ${{matrix.ctest_args}}
       # MetaPhysicL and MASA at fixed commits, which key their cached
@@ -329,6 +332,7 @@ jobs:
           ${{matrix.install_deps}}
       - name: Python packages
         # Only the tests use them.
+        if: ${{ !matrix.build_only }}
         run: pip install pynose numpy pandas setuptools
       - *setup_ccache
       - name: Toolchain ID
@@ -386,7 +390,7 @@ jobs:
           -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON \
           -DPELE_DIM:STRING=${{matrix.dim}} \
           -DPELE_ENABLE_MPI:BOOL=ON \
-          -DAMReX_TESTING:BOOL=ON \
+          -DAMReX_TESTING:BOOL=${{matrix.build_only && 'OFF' || 'ON'}} \
           -DMPIEXEC_PREFLAGS:STRING=--oversubscribe \
           -DPELE_ENABLE_FCOMPARE_FOR_TESTS:BOOL=OFF \
           -DPELE_ENABLE_MASA:BOOL=ON \
@@ -411,6 +415,7 @@ jobs:
             2>&1 | tee -a ${{runner.workspace}}/build-output.txt
           ccache -s
       - name: Test
+        if: ${{ !matrix.build_only }}
         working-directory: ${{runner.workspace}}/build
         run: ctest ${CTEST_ARGS} -VV --output-on-failure
       - name: Checkout Reference Version
