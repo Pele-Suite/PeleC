@@ -6,11 +6,15 @@ boundary *obliquely*, and what happens when the thing crossing the boundary is
 not a wave at all.
 
 ```sh
-./PeleC-NSCBC-COVO nscbc-covo.inp        # probtype 0, convected vortex
-./PeleC-NSCBC-COVO nscbc-pulse2d.inp     # probtype 1, circular pulse
+./PeleC2d.<comp>.ex nscbc-covo.inp        # probtype 0, convected vortex
+./PeleC2d.<comp>.ex nscbc-pulse2d.inp     # probtype 1, circular pulse
 # add pelec.bc_nscbc=0 to either for the hard-boundary reference
-./PeleC-NSCBC-COVO nscbc-wrapgate.inp    # the periodic-seam report; zero steps
+./PeleC2d.<comp>.ex nscbc-wrapgate.inp    # the periodic-seam report; zero steps
 ```
+
+`<comp>` is the GNU make build's compiler suffix (`gnu`, `llvm`, ...); build
+with `make -j TPL && make -j` here. A CMake build names the executable
+`PeleC-NSCBC-COVO` instead.
 
 A third input file lives here that is not a physics run. `nscbc-wrapgate.inp`
 takes zero steps and exists only to give `PeleC::nscbc_check_periodic_wrap()`
@@ -58,6 +62,7 @@ the arc.
 
 | | radius spread | amplitude spread |
 |---|---|---|
+| before the wave reaches the boundary (`ct` = 0.80 W, all 720 rays) | 1.27% | 0.54% |
 | hard boundary | 0.98% | **21.4%** |
 | NSCBC, β = 1 (transverse off) | 0.47% | 0.90% |
 | NSCBC, β = 0.8 | 0.40% | **0.066%** |
@@ -79,11 +84,13 @@ The picture says it faster than the table. With the hard boundary the
 rarefaction ring squares off, kinks at the corners, and grows four bright
 reflection lobes; with the NSCBC it stays round and simply leaves.
 
-`W` is the domain half-width. The 1.28% "before contact" figure is the
-Cartesian-mesh discretisation error for a circular front and is the floor for
-this metric, not a boundary effect — note that it is measured over all 720 rays
-while the crossing-time rows use only the ~52 corner-directed ones, so the rows
-are comparable to each other but not to the first row.
+`W` is the domain half-width. The boundary rows are taken at `ct` = 1.20 W
+(`plt00300`), when only the ~52 corner-directed rays are still inside. The 1.27%
+"before contact" figure is the Cartesian-mesh discretisation error for a
+circular front and is the floor for this metric, not a boundary effect. It is
+measured over all 720 rays while the boundary rows use only the corner-directed
+ones, so the boundary rows are comparable to each other but not to the first
+row.
 
 ---
 
@@ -100,21 +107,21 @@ This is the test that shows the current implementation's limit honestly.
 
 | configuration | rms/δp | rms vs floor |
 |---|---|---|
-| **no boundary at all** (periodic; discretisation only) | **0.0047** | 1× |
-| hard inflow + hard outflow | 0.0652 | 14.0× |
-| NSCBC, β = 1 (transverse off) | 0.0468 | 10.0× |
-| NSCBC, β = 0.8 | 0.0341 | 7.3× |
-| NSCBC, **β = 0.5** | **0.0176** | **3.8×** |
-| NSCBC, β = 0.35 | 0.0187 | 4.0× |
-| NSCBC, β = 0.2 (constant) | 0.0325 | 6.9× |
-| NSCBC, β < 0 (outward-normal Mach \|u_n\|/c) | 0.0754 | 16.1× |
+| **no boundary at all** (periodic; discretisation only) | **0.00455** | 1× |
+| hard inflow + hard outflow | 0.0652 | 14.3× |
+| NSCBC, β = 1 (transverse off) | 0.0468 | 10.3× |
+| NSCBC, β = 0.8 | 0.0341 | 7.5× |
+| NSCBC, **β = 0.5** | **0.0176** | **3.9×** |
+| NSCBC, β = 0.35 | 0.0187 | 4.1× |
+| NSCBC, β = 0.2 (constant) | 0.0325 | 7.1× |
+| NSCBC, β < 0 (outward-normal Mach \|u_n\|/c) | 0.0754 | 16.6× |
 | NSCBC, β = 0 (full transverse) | 3.51 | unstable (772×) |
 
 (The Phase-0 re-sweep, run after the reaction-source and periodic-seam fixes,
 reproduces every β row above to the digit — the inert 2-D baselines did not
 move — and separates two things an earlier row conflated: a **constant**
-β = 0.2 measures 6.9×, better than β = 1, while **β < 0** (β set point by
-point to the outward-normal Mach number |u_n|/c) measures 16.1×. The convention's fault is not its
+β = 0.2 measures 7.1×, better than β = 1, while **β < 0** (β set point by
+point to the outward-normal Mach number |u_n|/c) measures 16.6×. The convention's fault is not its
 value but its wobble: the vortex's own swirl modulates M and therefore the
 correction, point by point, as the structure crosses.)
 
@@ -137,7 +144,7 @@ boundary is characteristic closes it. When knobs span a decade and the answer
 does not move, the error is not in those knobs.
 
 **Turning the transverse terms on closes most of it.** β = 0.5 brings the
-residual to 3.8× the floor: 2.7× better than β = 1 and 3.7× better than a hard
+residual to 3.9× the floor: 2.7× better than β = 1 and 3.7× better than a hard
 boundary. That is the term the dial sweep was pointing at.
 
 **But the response to β is sharply asymmetric.** Too little correction costs a
@@ -204,7 +211,7 @@ in the vortex table refers to.
 
 ```sh
 cd Exec/RegTests/NSCBC-COVO
-EXE=$PWD/PeleC2d.llvm.ex       # absolute: the runs below cd into subdirectories
+EXE=$PWD/PeleC2d.<comp>.ex       # absolute: the runs below cd into subdirectories
 
 mkdir b05 && (cd b05 && $EXE ../nscbc-covo.inp pelec.bc_nscbc_beta=0.5)
 mkdir b10 && (cd b10 && $EXE ../nscbc-covo.inp pelec.bc_nscbc_beta=1.0)
@@ -216,13 +223,13 @@ without needing any reference:
 
 ```sh
 V=../../../Verification/NSCBCFields
-F=$V/fielddump.llvm.ex         # GNUmake names it fielddump.<comp>.ex; CMake: $V/build/fielddump
+F=$V/fielddump.<comp>.ex       # GNUmake; CMake: $V/build/fielddump
 $F b05/plt00000 pressure b05_0.dat   # initial field: the reference amplitude
 for d in b05 b10 hard; do $F $d/plt03000 pressure $d.dat; done
 python3 $V/metrics.py residual 1013250.0 b05_0.dat b05.dat b10.dat hard.dat
 ```
 
-The **3.8×** additionally needs the no-boundary floor, which is a fourth run
+The **3.9×** additionally needs the no-boundary floor, which is a fourth run
 with the x faces made periodic so there is no boundary to get wrong:
 
 ```sh
@@ -249,8 +256,20 @@ u  = 0.2 * 34719.02257                # M * c, printed by amrex_probinit
 dx = x[1] - x[0]; L = x[-1] - x[0] + dx
 n  = ((u * t1) % L) / dx; i0 = int(n); f = n - i0
 ref = (1 - f) * np.roll(a0, i0, axis=1) + f * np.roll(a0, i0 + 1, axis=1)
-print(np.sqrt(((a1 - ref) ** 2).mean()) / 1.89811e4)   # -> 0.0047
+print(np.sqrt(((a1 - ref) ** 2).mean()) / 1.89811e4)   # -> 0.00455
 ```
 
-Then `3.8 = 0.0176 / 0.0047`. Note the shift interpolation contributes to that
+Then `3.9 = 0.0176 / 0.00455`. Note the shift interpolation contributes to that
 floor, so the true floor is lower and every ratio quoted here is conservative.
+
+The pulse table comes from `nscbc-pulse2d.inp`, whose β is the default 1. Add
+`pelec.bc_nscbc_beta=<β>` for the other rows, or `pelec.bc_nscbc=0` for the
+hard row. `plt00200` (`ct` = 0.80 W) is the before-contact state and `plt00300`
+the crossing:
+
+```sh
+mkdir pulse && (cd pulse && $EXE ../nscbc-pulse2d.inp)
+$F pulse/plt00200 pressure p200.dat
+$F pulse/plt00300 pressure p300.dat
+python3 $V/metrics.py circularity 1013250.0 34719.02257 p200.dat p300.dat
+```

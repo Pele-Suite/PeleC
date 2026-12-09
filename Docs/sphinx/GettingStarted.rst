@@ -46,6 +46,7 @@ The source files contained in the case directory are treated preferentially and 
     * ``set_isothermal_wall_temp``: Set a spacially varying temperature for domain boundary walls (if relevant and desired)
     * ``problem_modify_ext_sources``: Add custom source terms
     * ``problem_modify_transport_coeffs``: Modify the transport coefficients (viscosity, thermal conductivity, diffusivity)
+    * ``bcnormal_nscbc``: Return the target state for characteristic (NSCBC) inflow and outflow boundaries, used when ``pelec.bc_nscbc = 1`` (see :ref:`NSCBC`)
 
 * **prob_parm.H** -- Used to define problem specific parameters and their values.
 

@@ -124,13 +124,13 @@ the derivation's assumptions, and its optimum (0.5) is empirical.
    :math:`\beta`               convected vortex, rms        circular pulse, front
                                residual vs no-boundary      amplitude spread
    ==========================  ==========================  =============================
-   hard boundary               14.0×                        21.4%
-   1.0 (transverse off)        10.0×                        0.90%
-   0.8                         7.3×                         **0.066%**
-   0.5                         **3.8×**                     1.08%
-   0.2                         6.9×                         2.21%
+   hard boundary               14.3×                        21.4%
+   1.0 (transverse off)        10.3×                        0.90%
+   0.8                         7.5×                         **0.066%**
+   0.5                         **3.9×**                     1.08%
+   0.2                         7.1×                         2.21%
    0.0 (full)                  unstable (772×)              2.95%
-   < 0 (normal Mach)           16.1×                        —
+   < 0 (normal Mach)           16.6×                        —
    ==========================  ==========================  =============================
 
 Note the shape of that curve: too little correction costs a factor of a few, **too much is catastrophic** —
@@ -235,7 +235,7 @@ entirely — it is dilatational, not acoustic, and LODI cannot tell the two apar
 chemical offset and :math:`\beta_s = 0` overshoots past the mark; :math:`\sigma = 16` with :math:`\beta_s = 1`
 remains the best absolute error, at the known 28% reflection.
 
-**``order = 2`` is load-bearing, not a refinement.** First order drops the outgoing invariant's slope and gives an
+``order = 2`` **is load-bearing, not a refinement.** First order drops the outgoing invariant's slope and gives an
 error several times larger, with the opposite sign: extrapolating :math:`R_+` is what lets the front's structure
 leave.
 
@@ -331,9 +331,10 @@ so :math:`\sigma = 0.25` at low Mach means *the boundary pressure is pulled back
 acoustic transit times*. That is the whole content of "0.25 is a good default", and it gives two conditions to
 check: :math:`\tau_{\rm relax}` must be much larger than the acoustic transit time, so that outgoing waves leave
 before the pressure is pulled back, and much smaller than the run time, so that the mean pressure does not drift.
-PeleC prints both at startup. Rudy and Strikwerda (*JCP* **36**, 55, 1980) find :math:`\sigma \approx 0.27` optimal
-for a 1-D pulse; the usual band is 0.15-0.3. :math:`\sigma = 0` is *perfectly* non-reflecting and leaves the mean
-pressure entirely unanchored.
+PeleC prints the first ratio at startup (``outflow pressure relaxes over 1/sigma acoustic transit times``) together
+with a reminder of both conditions; the second is for the user to check against the planned run time. Rudy and
+Strikwerda (*JCP* **36**, 55, 1980) find :math:`\sigma \approx 0.27` optimal for a 1-D pulse; the usual band is 0.15-0.3.
+:math:`\sigma = 0` is *perfectly* non-reflecting and leaves the mean pressure entirely unanchored.
 
 ``bc_nscbc_relax_u`` has a measured acoustic meaning, not just a stability band. A pulse riding a mean inflow and
 reflecting off the inlet gives (``Verification/NSCBC1D``, C4):
@@ -525,6 +526,11 @@ Override ``bcnormal_nscbc`` in the problem's ``ProblemSpecificFunctions``. The d
 ``x`` is the location on the boundary *plane*, not the ghost-cell centre: the target is a property of the boundary
 point and must not vary with the ghost layer. Returning the default-constructed ``Target`` (type ``off``) leaves the
 point to the ordinary ``bcnormal`` path.
+
+The ``prob_parm`` members in the example (``p_amb``, ``jet_radius``, ``u_jet``, ``T_jet``, ``Y_jet``) stand for the
+problem's own ``ProbParmDevice`` fields; add whatever the hook needs there. The hook is called only on faces declared
+``Hard`` or ``UserBC`` in ``pelec.lo_bc``/``pelec.hi_bc``, so to make an ``FOExtrap`` outlet characteristic, change
+that face to ``Hard`` and keep a ``bcnormal`` for it: ``bcnormal`` still fills every point the hook leaves ``off``.
 
 Where to put the boundary
 """""""""""""""""""""""""

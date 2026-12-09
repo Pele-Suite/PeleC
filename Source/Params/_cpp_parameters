@@ -106,8 +106,8 @@ bc_nscbc_relax_t            Real          0.2
 # periodic no-boundary reference:
 #
 #   convected vortex, rms residual:
-#     hard 14.0x floor,  beta=1 10.0x,  beta=0.5 3.8x,  beta=0.2 6.9x,
-#     beta=0 unstable,  outward-normal Mach |u_n|/c (beta < 0) 16.1x
+#     hard 14.3x floor,  beta=1 10.3x,  beta=0.5 3.9x,  beta=0.2 7.1x,
+#     beta=0 unstable,  outward-normal Mach |u_n|/c (beta < 0) 16.6x
 #   circular pulse, front amplitude spread:
 #     hard 21.4%,  beta=1 0.90%,  beta=0.8 0.066%,  beta=0 2.9%
 #
