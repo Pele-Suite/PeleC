@@ -87,9 +87,9 @@ include(SetAmrexCompileFlags)
 
 message(STATUS "SUNDIALS Configure Section")
 set(SUNDIALS_SUBMOD_LOCATION "${CMAKE_SOURCE_DIR}/Submodules/PelePhysics/Submodules/sundials")
-include(SetSundialsOptions)
-#BUILD_TESTING is an old CMake keyword so don't clear it in sundials configure
-set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+# PelePhysics' shared SUNDIALS options (also sets CMP0077, so that they set
+# SUNDIALS' options)
+include(${CMAKE_SOURCE_DIR}/Submodules/PelePhysics/Support/cmake/SetSundialsOptions.cmake)
 add_subdirectory(${SUNDIALS_SUBMOD_LOCATION})
 
 ########################### MASA #####################################
