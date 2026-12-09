@@ -19,9 +19,8 @@
 //  SSP-RK2.  Deliberately simple -- it is the boundary condition under test,
 //  not the interior scheme.
 //
-//  References to Exec/RegTests/NSCBC-*, the boundary registers and "the design
-//  doc" point at later parts of the NSCBC PR series (5/7, 6/7 and 7/7
-//  respectively); see README.md.
+//  "The design doc" is Docs/NSCBC-design-and-literature-review.md; the
+//  boundary registers are described in Docs/NSCBC-boundary-registers-design.md.
 // ============================================================================
 
 #include <AMReX.H>
@@ -738,13 +737,12 @@ check_species()
   check(resid < 1e-14, "UEDEN == UEINT + KE exactly", buf);
 }
 
-// The NDNR outlet register exactly as PeleC::nscbc_update_registers (part
-// 6/7 of the NSCBC series) keeps it: seeded on the first update (dp = 0),
-// updated once per step after the advance, w = dt / (6 L / c + dt) with the
-// local c, separate EMAs of u_out and p, and a slowly-EMA'd reference
-// impedance rc_ref (the PREVIOUS ema_rhoc; the local rho c on the seeding
-// step).  The outgoing invariant's departure from its mean is formed from
-// the two deviations,
+// The NDNR outlet register exactly as PeleC::nscbc_update_registers keeps it:
+// seeded on the first update (dp = 0), updated once per step after the advance,
+// w = dt / (6 L / c + dt) with the local c, separate EMAs of u_out and p, and a
+// slowly-EMA'd reference impedance rc_ref (the PREVIOUS ema_rhoc; the local rho
+// c on the seeding step).  The outgoing invariant's departure from its mean is
+// formed from the two deviations,
 //   dR_out = (u_out - EMA(u_out)) + (p - EMA(p)) / rc_ref,
 // and the composed correction is the outgoing-wave pressure
 // p'_+ = 1/2 rc_ref dR_out.  hi face: u_out = u.

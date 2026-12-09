@@ -7,8 +7,12 @@ CMakeLists.txt here build `../NSCBC-FlameOutflow`'s `prob.H`, `prob.cpp` and
 `prob_parm.H` directly — so the two cannot drift apart.
 
 ```sh
-./PeleC2d.gnu.ex nscbc-flameoutflow-drm.inp prob.nscbc_inflow=0
+./PeleC2d.<comp>.ex nscbc-flameoutflow-drm.inp prob.nscbc_inflow=0
 ```
+
+`<comp>` is the GNU make build's compiler suffix (`gnu`, `llvm`, ...); build
+with `make -j TPL && make -j` here. A CMake build names the executable
+`PeleC-NSCBC-FlameOutflow-DRM` instead.
 
 | | H₂/air, φ = 0.4 | CH₄/air, φ = 0.75 |
 |---|---|---|

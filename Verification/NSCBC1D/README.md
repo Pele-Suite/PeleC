@@ -9,30 +9,48 @@ modes that are otherwise indistinguishable in a full PeleC run:
 It is cheap enough to sweep parameters, so it also produces the reference curves
 that the AMReX-side regression tests are checked against.
 
-This driver lands before the PeleC-side material it refers to. In the NSCBC PR
-series, the regression tests `Exec/RegTests/NSCBC-*` (Acoustic, COVO, Chamber,
-FlameOutflow, PMF) arrive in part 5/7, the boundary registers
-(`PeleC::nscbc_update_registers`, `Docs/NSCBC-boundary-registers-design.md`)
-in part 6/7, and "the design doc" (`Docs/NSCBC-design-and-literature-review.md`)
-in part 7/7. The driver's own register prototypes (C17, the duct modes) are
-self-contained and do not need them.
+The PeleC-side material it refers to lives in the regression tests
+`Exec/RegTests/NSCBC-*` (Acoustic, COVO, Chamber, FlameOutflow, PMF), the
+boundary registers (`PeleC::nscbc_update_registers`,
+`Docs/NSCBC-boundary-registers-design.md`), and "the design doc"
+(`Docs/NSCBC-design-and-literature-review.md`). The driver's own register
+prototypes (C17, the duct modes) are self-contained and do not need them.
 
 ## Build and run
 
+The driver needs an installed 1-D AMReX. Any AMReX build with
+`AMReX_SPACEDIM=1` works; MPI, OpenMP, EB and particles are all unnecessary.
+From the top of the PeleC checkout, this is the build CI uses:
+
 ```sh
-cmake -S . -B build -DAMReX_DIR=<amrex-install>/lib/cmake/AMReX
-cmake --build build
-./build/nscbc1d          # run all checks
+cmake -S Submodules/PelePhysics/Submodules/amrex -B amrex1d-build \
+    -DCMAKE_INSTALL_PREFIX=$PWD/amrex1d -DCMAKE_BUILD_TYPE=Release \
+    -DAMReX_SPACEDIM=1 -DAMReX_MPI=OFF -DAMReX_OMP=OFF -DAMReX_FORTRAN=OFF \
+    -DAMReX_PARTICLES=OFF -DAMReX_EB=OFF -DAMReX_PLOTFILE_TOOLS=OFF
+cmake --build amrex1d-build -j --target install
+```
+
+Then, in this directory:
+
+```sh
+cmake -S . -B build -DAMReX_DIR=<amrex-install>/lib/cmake/AMReX \
+    -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/nscbc1d          # run all checks (about a minute)
 ./build/nscbc1d sweep    # also dump the sigma sweep
 ```
 
-Any AMReX build with `AMReX_SPACEDIM=1` works; MPI, OpenMP, EB and particles are
-all unnecessary. The default mechanism is `air` (2 species, Fuego); override
+Pass `-DCMAKE_BUILD_TYPE=Release` to every configure below as well. Without it
+the build is unoptimised and the full check list takes well over ten times as
+long.
+
+`GNUmakefile` is an alternative to CMake that builds against an AMReX source
+tree instead of an install; its header gives the variables to set. The default mechanism is `air` (2 species, Fuego); override
 with `-DPELE_MECHANISM=`. Build it a second time against a reacting mechanism
 to exercise check C7, which is skipped otherwise:
 
 ```sh
-cmake -S . -B build_lidryer -DAMReX_DIR=... -DPELE_MECHANISM=LiDryer
+cmake -S . -B build_lidryer -DAMReX_DIR=... -DCMAKE_BUILD_TYPE=Release -DPELE_MECHANISM=LiDryer
 cmake --build build_lidryer && ./build_lidryer/nscbc1d      # 76/76 (air: 71/71)
 ```
 
@@ -244,9 +262,9 @@ for a duct exhausting into a plenum whose true mean pressure is not `p_target`.
 ## Duct modes — the injection-fidelity bed (`t1` / `t3` / `t5`)
 
 ```sh
-./nscbc1d t1              # step-change convergence vs relax_u (Dupuy)
-./nscbc1d t3              # forced-inlet deterioration index (Daviller)
-./nscbc1d t5 [relax_u=2]  # standing-wave P_RMS(x) profiles (Daviller)
+./build/nscbc1d t1              # step-change convergence vs relax_u (Dupuy)
+./build/nscbc1d t3              # forced-inlet deterioration index (Daviller)
+./build/nscbc1d t5 [relax_u=2]  # standing-wave P_RMS(x) profiles (Daviller)
 ```
 
 One duct, run only when asked: NSCBC value-relaxation inflow at the lo face,
@@ -322,9 +340,9 @@ and now in the kernel; the register's real job is the *learned reference
 mean* that lets the relaxation ignore the returning wave. Together they
 put I_in within ~6% of unity at every stiffness and frequency, and the
 residual velocity pattern is the duct's own `|1+e^{iθ}|/2` to three
-digits. Full design: `Docs/NSCBC-boundary-registers-design.md` (part 6/7).
+digits. Full design: `Docs/NSCBC-boundary-registers-design.md`.
 
-Two register footnotes. `./nscbc1d ndnr` is the outlet-side twin (gated):
+Two register footnotes. `./build/nscbc1d ndnr` is the outlet-side twin (gated):
 relaxing toward the register's EMA mean instead of the fixed far-field
 collapses the σ = 16 planar-pulse reflection 28.14% → 0.87% while keeping
 the anchor (PeleC's register, same form, in NSCBC-Acoustic: 30.10% → 0.90%).
@@ -335,8 +353,8 @@ purpose: `NSCBC1D_LOCAL_RC=1` re-runs t3 with the
 instantaneous local impedance instead, degrading register+FF to
 I_in = 1.55 at relax_u = 2 — the mean p/(ρc) times the coherent impedance
 oscillation aliases into R₋ at signal amplitude. Kept as a runnable
-forensic; PeleC's registers (part 6/7) carry the same reference as a
-slow-EMA'd `ema_rhoc` (`Exec/RegTests/NSCBC-Acoustic/README.md`, part 5/7,
+forensic; PeleC's registers carry the same reference as a
+slow-EMA'd `ema_rhoc` (`Exec/RegTests/NSCBC-Acoustic/README.md`,
 for its half of both tables).
 
 **t5 — standing-wave pattern (Daviller §7).** Same runs; P_RMS(x) at 17

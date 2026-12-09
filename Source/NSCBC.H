@@ -5,7 +5,7 @@
 //             ghost-cell fill for subsonic inflow and outflow faces.
 //
 //  Deliberately free of any dependency on PeleC.H, so that a standalone 1-D
-//  driver (a later PR in this series) can compile it unmodified; depends
+//  driver (Verification/NSCBC1D) can compile it unmodified; depends
 //  only on IndexDefines.H, the PelePhysics EOS, and AMReX.
 //
 //  FORMULATION.  Everything is written in an outward-normal frame,
@@ -983,7 +983,7 @@ apply(
   // the chamber's cold runaway: the outward-cooling T ramp refrigerates the
   // boundary cell, the steepened ramp extrapolates colder still, and
   // 1/(rho c) amplifies the relaxation as T falls -- 385 -> 241 -> 89 K in
-  // 42 us, then NaN (the chamber case of a later PR).  So the material
+  // 42 us, then NaN (Exec/RegTests/NSCBC-Chamber).  So the material
   // SLOPES are used only where their upwind justification holds: full for
   // u_out >= 0 (every forward-flow result is untouched to the bit), ramped
   // off across a narrow band below zero (1e-3 c -- a continuity

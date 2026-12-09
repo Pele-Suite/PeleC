@@ -10,9 +10,13 @@ condition survives contact with the framework.
 ## Running it
 
 ```sh
-./PeleC-NSCBC-Acoustic nscbc-acoustic.inp                      # characteristic
-./PeleC-NSCBC-Acoustic nscbc-acoustic.inp pelec.bc_nscbc=0     # hard boundary
+./PeleC2d.<comp>.ex nscbc-acoustic.inp                      # characteristic
+./PeleC2d.<comp>.ex nscbc-acoustic.inp pelec.bc_nscbc=0     # hard boundary
 ```
+
+`<comp>` is the GNU make build's compiler suffix (`gnu`, `llvm`, ...); build
+with `make -j TPL && make -j` here. A CMake build names the executable
+`PeleC-NSCBC-Acoustic` instead.
 
 With `bc_nscbc = 0` the problem's `bcnormal` imposes the ambient pressure
 directly in the ghost cells — deliberately crude, so the comparison is stark.
@@ -34,12 +38,41 @@ measure σ = 0.25 reads 0.752%.
 
 | boundary treatment | R [%] | mean p at end [dyn/cm²] |
 |---|---|---|
-| hard: ambient p imposed in the ghost cells | **97.2** | 1013178.3 |
+| hard: ambient p imposed in the ghost cells | **97.3** | 1013178.3 |
 | NSCBC, σ = 0.25 | **0.81** | 1013241.8 |
 
 Target pressure is 1013250.0. The hard boundary reflects essentially the whole
 pulse; the characteristic treatment reduces the reflection by a factor of 120
 and holds the mean pressure to 8 parts per million of the target.
+
+To reproduce the table, run each case into its own directory and measure
+the final plotfile with `Verification/NSCBCFields` (its `fielddump`, and the
+`load` helper in `metrics.py`; see `../NSCBC-COVO/README.md` for the build).
+Both measures are printed:
+
+```sh
+mkdir nscbc hard
+(cd nscbc && ../PeleC2d.<comp>.ex ../nscbc-acoustic.inp)
+(cd hard && ../PeleC2d.<comp>.ex ../nscbc-acoustic.inp pelec.bc_nscbc=0)
+V=../../../Verification/NSCBCFields
+for d in nscbc hard; do
+  $V/fielddump.<comp>.ex $(ls -d $d/plt* | tail -n 1) pressure $d.dat
+done
+```
+
+```python
+import sys, numpy as np
+sys.path.insert(0, "../../../Verification/NSCBCFields")
+from metrics import load
+amp = 1.0e-3 * 1.01325e6                    # prob.amp * p_amb
+for d in ("nscbc", "hard"):
+    x, y, a, t = load(d + ".dat")
+    p = a.mean(axis=0)                      # y is periodic and uniform
+    up = p[x < 0.5 * (x[0] + x[-1])]        # upstream half
+    R_med = np.abs(up - np.median(up)).max() / amp
+    R_mean = np.abs(p - p.mean()).max() / amp
+    print(d, f"R = {100*R_med:.2f}%  (domain mean: {100*R_mean:.3f}%)  mean p = {p.mean():.1f}")
+```
 
 **Cross-check.** The standalone 1-D driver predicts `R = 0.758%` at σ = 0.25
 (`Verification/NSCBC1D/README.md`), measured against the domain mean. PeleC's

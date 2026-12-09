@@ -15,8 +15,7 @@ header -- and reports:
                   circular as the wave crosses; a poor one flattens and buckles
                   them, worst at the corners where the wave arrives obliquely.
 
-  sphericity   -- the 3-D form, for Exec/RegTests/NSCBC-Acoustic (part 5/7
-                  of the NSCBC PR series) with
+  sphericity   -- the 3-D form, for Exec/RegTests/NSCBC-Acoustic with
                   prob.pulse_type = 1.  Same idea, but the rays are spread over
                   the sphere and the report is binned by CHI, the angle between
                   the ray and the nearest face normal: chi = 0 is a face centre,
