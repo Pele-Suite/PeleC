@@ -287,16 +287,15 @@ jobs:
             procs: $(nproc)
           - build_type: Release
             ctest_args: -LE no-ci
-            reference_comparison: ON
           - build_type: Debug
             ctest_args: -R eb-c12
         exclude:
           - os: macos-latest
             build_type: Debug
     env:
-      # Compare with development (Ubuntu Release), except on development
-      # itself.
-      DO_REF_COMPARE: ${{matrix.reference_comparison == 'ON' && !matrix.build_only && github.ref != 'refs/heads/development'}}
+      # Compare with development (Release legs that run tests), except on
+      # development itself.
+      DO_REF_COMPARE: ${{matrix.build_type == 'Release' && !matrix.build_only && github.ref != 'refs/heads/development'}}
       CACHE_KEY: ccache-${{github.workflow}}-${{github.job}}-${{matrix.os}}-${{matrix.dim}}-${{matrix.build_type}}
       CTEST_ARGS: ${{matrix.ctest_args}}
       # MetaPhysicL and MASA at fixed commits, which key their cached
@@ -313,6 +312,7 @@ jobs:
         if: runner.os == 'Linux'
         run: ${{github.workspace}}/Submodules/PelePhysics/Submodules/amrex/.github/workflows/dependencies/ubuntu_free_disk_space.sh
       - name: Python
+        if: ${{ !matrix.build_only }}
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -390,7 +390,7 @@ jobs:
           -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON \
           -DPELE_DIM:STRING=${{matrix.dim}} \
           -DPELE_ENABLE_MPI:BOOL=ON \
-          -DAMReX_TESTING:BOOL=${{matrix.build_only && 'OFF' || 'ON'}} \
+          -DAMReX_TESTING:BOOL=ON \
           -DMPIEXEC_PREFLAGS:STRING=--oversubscribe \
           -DPELE_ENABLE_FCOMPARE_FOR_TESTS:BOOL=OFF \
           -DPELE_ENABLE_MASA:BOOL=ON \
