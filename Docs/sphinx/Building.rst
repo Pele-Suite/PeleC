@@ -24,7 +24,18 @@ Using the GNU Make build system involves first setting environment variables for
    export AMREX_HOME=${PELE_PHYSICS_HOME}/Submodules/amrex
 
 
-Then one edits the ``GNUMakefile`` in any of the examples in the ``Exec`` directory and uses the ``make`` command to build the executable.
+Then one edits the ``GNUMakefile`` in any of the examples in the ``Exec`` directory and builds in two steps:
+
+::
+
+   make TPL
+   make
+
+``make TPL`` builds the third-party libraries PeleC links against (SUNDIALS, from the PelePhysics submodule) and
+installs them inside the PelePhysics submodule. Run it first: without it the build stops with
+``sundials/sundials_config.h: No such file or directory``. It is needed once per configuration: rerun it when
+changing an option that selects a different SUNDIALS build, such as ``COMP``, ``USE_CUDA``/``USE_HIP``/``USE_SYCL``,
+``DEBUG`` or ``PRECISION``. The CMake build below handles this itself.
 
 CMake
 ~~~~~
