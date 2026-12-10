@@ -22,7 +22,7 @@ option(PELE_ENABLE_FCOMPARE "Enable building fcompare when not testing" OFF)
 option(PELE_ENABLE_FCOMPARE_FOR_TESTS "Check test plots against gold files" OFF)
 option(PELE_SAVE_GOLDS "Enable saving of gold files to a specified directory" OFF)
 option(PELE_ENABLE_SANITIZE_FOR_TESTS "Currently only disables certain long running MMS tests if set" OFF)
-option(PELE_ENABLE_FPE_TRAP_FOR_TESTS "Enable FPE trapping in tests" ON)
+option(PELE_ENABLE_FPE_TRAP_FOR_TESTS "Enable FPE trapping in tests (with -DAMReX_TESTING=ON, or in a GCC Debug build; not on macOS)" ON)
 option(PELE_ENABLE_TINY_PROFILE "Enable tiny profiler in AMReX" OFF)
 option(PELE_ENABLE_HDF5 "Enable plot file output using HDF5" OFF)
 option(PELE_ENABLE_HDF5_ZFP "Enable ZFP compression in HDF5" OFF)
@@ -65,11 +65,6 @@ if(PELE_DIM EQUAL 1)
   message(FATAL_ERROR "${PROJECT_NAME} does not support 1D.")
 endif()
 
-if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
-  set(PELE_ENABLE_FPE_TRAP_FOR_TESTS OFF)
-  message(WARNING "Disabling FPE trapping for tests when using AppleClang.")
-endif()
-
 if(PELE_ENABLE_HDF5_ZFP AND (NOT PELE_ENABLE_HDF5))
    message(FATAL_ERROR "HDF5 must be enabled to use ZFP compression in HDF5 plot files.")
 endif()
@@ -87,9 +82,9 @@ include(SetAmrexCompileFlags)
 
 message(STATUS "SUNDIALS Configure Section")
 set(SUNDIALS_SUBMOD_LOCATION "${CMAKE_SOURCE_DIR}/Submodules/PelePhysics/Submodules/sundials")
-include(SetSundialsOptions)
-#BUILD_TESTING is an old CMake keyword so don't clear it in sundials configure
-set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+# PelePhysics' shared SUNDIALS options (also sets CMP0077, so that they set
+# SUNDIALS' options)
+include(${CMAKE_SOURCE_DIR}/Submodules/PelePhysics/Support/cmake/SetSundialsOptions.cmake)
 add_subdirectory(${SUNDIALS_SUBMOD_LOCATION})
 
 ########################### MASA #####################################

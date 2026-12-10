@@ -149,7 +149,6 @@ function(build_pele_physics_lib pele_physics_lib_name)
         ${PELE_PHYSICS_REACTIONS_DIR}/ReactorCvodePreconditioner.H
         ${PELE_PHYSICS_REACTIONS_DIR}/ReactorCvodePreconditioner.cpp
         ${PELE_PHYSICS_REACTIONS_DIR}/ReactorCvodeUtils.H
-        ${PELE_PHYSICS_REACTIONS_DIR}/ReactorCvodeUtils.cpp
         ${PELE_PHYSICS_REACTIONS_DIR}/ReactorNull.H
         ${PELE_PHYSICS_REACTIONS_DIR}/ReactorNull.cpp
         ${PELE_PHYSICS_REACTIONS_DIR}/ReactorRK64.H

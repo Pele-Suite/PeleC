@@ -32,12 +32,8 @@ using namespace MASA;
 #include "Tagging.H"
 #include "IndexDefines.H"
 
-#ifdef PELE_ENABLE_FPE_TRAP
 #if defined(__linux__)
 #include <cfenv>
-#elif defined(__APPLE__)
-#include <fenv.h>
-#endif
 #endif
 
 bool PeleC::signalStopJob = false;
@@ -2416,33 +2412,22 @@ PeleC::init_mms()
     if (verbose && amrex::ParallelDescriptor::IOProcessor()) {
       amrex::Print() << "Initializing MMS\n";
     }
-// Shut of FPE for MASA initialization because it has FPEs
-#ifdef PELE_ENABLE_FPE_TRAP
+// MASA's initialization raises FP exceptions: no traps during it. Traps are
+// on only on Linux (PelePhysics' pele_fpe_options), and with none on this
+// changes nothing.
 #if defined(__linux__)
-    unsigned int prev_fpe_excepts = fegetexcept();
+    const int prev_fpe_excepts = fegetexcept();
     fedisableexcept(prev_fpe_excepts);
-#elif defined(__APPLE__)
-    static fenv_t prev_fpe_excepts;
-    fegetenv(&prev_fpe_excepts);
-    static fenv_t new_fpe_excepts;
-    new_fpe_excepts.__control |= FE_ALL_EXCEPT;
-    new_fpe_excepts.__mxcsr |= FE_ALL_EXCEPT << 7;
-    fesetenv(&new_fpe_excepts);
-#endif
 #endif
     masa_init("mms", masa_solution_name.c_str());
     masa_set_param("Cs", PeleC::Cs);
     masa_set_param("CI", PeleC::CI);
     masa_set_param("PrT", PeleC::PrT);
     mms_initialized = true;
-#ifdef PELE_ENABLE_FPE_TRAP
 #if defined(__linux__)
     if (prev_fpe_excepts != 0) {
       feenableexcept(prev_fpe_excepts);
     }
-#elif defined(__APPLE__)
-    fesetenv(&prev_fpe_excepts);
-#endif
 #endif
   }
 }
