@@ -243,8 +243,9 @@ if(PELE_DIM EQUAL 2)
   # restart check covers the registers' checkpoint.
   pele_add_case(NAME nscbc-pulse2d-registers EXE_DIR NSCBC-COVO CHECKS bounds restart ranks
                 RESTART_STEP 5)
-  # The periodic-seam report (PeleC::nscbc_check_periodic_wrap): no steps
-  pele_add_case(NAME nscbc-wrapgate EXE_DIR NSCBC-COVO CHECKS bounds OPTIONS max_step=0)
+  # The periodic-seam report (PeleC::nscbc_check_periodic_wrap): no steps,
+  # so no plt00010 to keep or compare
+  pele_add_case(NAME nscbc-wrapgate EXE_DIR NSCBC-COVO CHECKS bounds NO_GOLDS OPTIONS max_step=0)
   pele_add_case(NAME nscbc-flameoutflow EXE_DIR NSCBC-FlameOutflow CHECKS bounds ranks)
   # Their code is reached by nscbc-flameoutflow
   pele_add_case(NAME nscbc-pmf EXE_DIR NSCBC-PMF NO_CI)
