@@ -333,7 +333,7 @@ jobs:
       - name: Python packages
         # Only the tests use them.
         if: ${{ !matrix.build_only }}
-        run: pip install pynose numpy pandas setuptools
+        run: pip install pytest numpy pandas
       - *setup_ccache
       - name: Toolchain ID
         # The MPI and compiler versions, for the MASA key: a runner image

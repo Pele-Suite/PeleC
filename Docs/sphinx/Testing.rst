@@ -9,30 +9,25 @@ An example ``cmake`` configure command performed in the ``Build`` directory in P
 
 ::
 
-  cmake -DCMAKE_INSTALL_PREFIX:PATH=./install \
-        -DCMAKE_BUILD_TYPE:STRING=Release \
+  cmake -DCMAKE_BUILD_TYPE:STRING=Release \
         -DPELE_ENABLE_MPI:BOOL=ON \
-        -DCMAKE_CXX_COMPILER:STRING=mpicxx \
-        -DCMAKE_C_COMPILER:STRING=mpicc \
-        -DENABLE_FCOMPARE:BOOL=ON \
-        -DENABLE_TESTS:BOOL=ON \
-        -DENABLE_FCOMPARE_FOR_TESTS:BOOL=OFF \
+        -DAMReX_TESTING:BOOL=ON \
+        -DPELE_ENABLE_FCOMPARE_FOR_TESTS:BOOL=OFF \
         -DPELE_ENABLE_MASA:BOOL=ON \
-        -DMASA_DIR:STRING=/path/to/masa/dir \
-        -DPELE_USE_CPP:BOOL=ON \
+        -DMASA_ROOT:STRING=/path/to/masa/dir \
         ..
 
 While performing a ``cmake -LAH ..`` command will give descriptions of every option for the CMake project. Descriptions of particular options regarding the testing suite are listed below:
 
-**ENABLE_FCOMPARE** -- builds the ``fcompare`` utility from AMReX as well as the executable(s), to allow for testing differences between plot files
+**AMReX_TESTING** -- builds AMReX for floating-point exception traps (and fills new data with signalling NaN), so that the tests run with the traps on; see ``PELE_ENABLE_FPE_TRAP_FOR_TESTS``
 
-**ENABLE_TESTS** -- enables the base level regression test suite that will check whether each test will run its executable to completion successfully
+**PELE_ENABLE_FCOMPARE_FOR_TESTS** and **PELE_REFERENCE_GOLDS_DIRECTORY** -- each test also compares its final plot file with a "gold" file, using AMReX's ``fcompare``
 
-**ENABLE_FCOMPARE_FOR_TESTS** -- enables an additional step in the regression tests where the ``fcompare`` program from AMReX will also test for differences in the plots generated from the tests against "gold" files which contain previously verified results to machine precision
+**PELE_SAVE_GOLDS** and **PELE_SAVED_GOLDS_DIRECTORY** -- each test saves its final plot file as a gold file
 
-**ENABLE_MASA** -- enables the verification suite which checks that PeleC is second order accurate using several additional tests, but note that the verification tests can take a significant amount of time to run and certain Python modules are expected to exist on the user's system to generate PNG plot files
+**PELE_ENABLE_MASA** and **MASA_ROOT** -- enable the tests that use the method of manufactured solutions, among them the order-of-accuracy tests
 
-**PELE_ENABLE_MASA** and **MASA_DIR** -- are required when the verification suite is enabled to perform the method of manufactured solutions
+**PELE_OMP_THREADS** -- in an OpenMP build, the OpenMP threads of each MPI rank in the tests
 
 
 Building the Tests
@@ -50,4 +45,20 @@ To run the test suite, run ``ctest`` in the ``Build`` directory. CTest will run 
 Adding Tests
 ~~~~~~~~~~~~
 
-Developers are encouraged to add tests to PeleC and in this section we describe how the tests are organized in the CTest framework. The locations of the tests are in ``PeleC/Tests``. To add a test, first create a test directory with a name in ``PeleC/Exec/<test_exe>/tests/<test_name>``. Place the input file for the test as ``PeleC/Tests/<test_exe>/tests/<test_name>/<test_name>.i`` along with any other files necessary for the test. Any file in the test directory will be copied during CMake configure to the test's working directory. Next, edit the ``PeleC/Tests/CMakeLists.txt`` file, add the test to the list. Note there are different categories of tests and if your test falls outside of these categories, a new function to add the test will need to be created. After these steps, your test will be automatically added to the test suite database when doing the CMake configure with the testing suite enabled.
+Developers are encouraged to add tests to PeleC. The tests are registered in ``Tests/CMakeLists.txt`` with PelePhysics' shared testing support (``Submodules/PelePhysics/Support/testing``, whose README describes every option), which PeleLMeX uses too. A test is a case: an input ``Exec/RegTests/<EXE_DIR>/<NAME>.inp``, run for 10 steps with the executable of ``Exec/RegTests/<EXE_DIR>``, and the checks it needs, for example:
+
+::
+
+  pele_add_case(NAME masscons-plm EXE_DIR MassCons CHECKS conservation)
+
+The files next to the input (``*.dat``, ``*.py``, ``*.stl``) are linked into the test's working directory in the build directory. The checks read a summary of the run (volume integrals, extrema and norms at every step) that PelePhysics' ``DiagSummary`` writes; the case's input does not need to set it up. The checks are:
+
+- ``conservation``: in a closed domain, the volume integrals of ``density`` and ``rho_E`` are constant;
+- ``bounds``: density, temperature and the mass fractions are finite and physical at every step;
+- ``value``: columns of the summary stay within the bounds given in a ``<NAME>.values`` file;
+- ``restart``: a run restarted from a checkpoint matches an unbroken run exactly;
+- ``ranks``: a run on one MPI rank matches the run on several;
+- ``order``: the observed order of accuracy over several resolutions;
+- ``script``: the case's own Python check, run with ``pytest``.
+
+A case without checks must run to completion, and its plot file is compared with gold files when ``PELE_ENABLE_FCOMPARE_FOR_TESTS`` is on.
