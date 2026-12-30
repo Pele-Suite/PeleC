@@ -130,7 +130,11 @@ PeleC::getMOLSrcTerm(
       const int nqaux = NQAUX > 0 ? NQAUX : 1;
       amrex::FArrayBox q(gbox, QVAR, amrex::The_Async_Arena());
       amrex::FArrayBox qaux(gbox, nqaux, amrex::The_Async_Arena());
-      amrex::FArrayBox coeff_cc(gbox, nCompTr, amrex::The_Async_Arena());
+      // Allocated only when some diffusion is on; see the note at coe_cc
+      amrex::FArrayBox coeff_cc;
+      if (do_diffuse) {
+        coeff_cc.resize(gbox, nCompTr, amrex::The_Async_Arena());
+      }
       auto const& sar = S.array(mfi);
       auto const& qar = q.array();
       auto const& qauxar = qaux.array();
@@ -168,9 +172,12 @@ PeleC::getMOLSrcTerm(
       //    OUTSIDE the domain, and the transverse gradients' four-point
       //    averages (straddling j+-1/k+-1) read the corner ghosts besides.
 
-      // Compute transport coefficients, coincident with Q
+      // Compute transport coefficients, coincident with Q.  Every reader of
+      // coe_cc below is behind a diffuse_* switch, so with all of them off
+      // coeff_cc is neither allocated nor evaluated and coe_cc is an empty
+      // handle that must not be dereferenced.
       auto const& coe_cc = coeff_cc.array();
-      {
+      if (do_diffuse) {
         auto const& qar_yin = q.array(QFS);
         auto const& qar_Tin = q.array(QTEMP);
         auto const& qar_rhoin = q.array(QRHO);
@@ -314,7 +321,10 @@ PeleC::getMOLSrcTerm(
       setV(cbox, NVAR, Dterm, 0.0);
       auto flag_arr = flags.const_array(mfi);
 
-      {
+      // With every diffuse_* switch off, each component these kernels write
+      // (momentum, total energy, species) is zeroed again below, so the
+      // fluxes need not be formed: flx stays at the zero it was set to above.
+      if (do_diffuse) {
         // Compute Extensive diffusion fluxes for X, Y, Z
         BL_PROFILE("PeleC::diffusion_flux()");
         const bool l_transport_harmonic_mean = transport_harmonic_mean;
@@ -773,7 +783,10 @@ PeleC::getMOLSrcTerm(
   }
 
 #ifdef PELEC_MULTICOMPONENT_DIFFUSION
-  if (use_multicomponent_diffusion) {
+  // The bound is read only by estTimeStep under diffuse_spec.  When no
+  // coefficients were evaluated, leave it at its previous value rather than
+  // recording a zero.
+  if (use_multicomponent_diffusion && do_diffuse) {
     amrex::ParallelDescriptor::ReduceRealMax(mc_dmax_local);
     mc_specdif_dmax = mc_dmax_local;
   }
