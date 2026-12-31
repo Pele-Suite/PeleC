@@ -9,36 +9,43 @@ PeleC::read_tagging_params()
   const std::string tag_prefix = "tagging";
   amrex::ParmParse pp(tag_prefix);
 
-  tagging_parm->use_denerr = pp.query("denerr", tagging_parm->denerr);
+  tagging_parm->use_denerr = pp.query("denerr", tagging_parm->denerr) != 0;
   pp.query("max_denerr_lev", tagging_parm->max_denerr_lev);
-  tagging_parm->use_dengrad = pp.query("dengrad", tagging_parm->dengrad);
+  tagging_parm->use_dengrad = pp.query("dengrad", tagging_parm->dengrad) != 0;
   pp.query("max_dengrad_lev", tagging_parm->max_dengrad_lev);
-  tagging_parm->use_denratio = pp.query("denratio", tagging_parm->denratio);
+  tagging_parm->use_denratio =
+    pp.query("denratio", tagging_parm->denratio) != 0;
   pp.query("max_denratio_lev", tagging_parm->max_denratio_lev);
 
-  tagging_parm->use_presserr = pp.query("presserr", tagging_parm->presserr);
+  tagging_parm->use_presserr =
+    pp.query("presserr", tagging_parm->presserr) != 0;
   pp.query("max_presserr_lev", tagging_parm->max_presserr_lev);
-  tagging_parm->use_pressgrad = pp.query("pressgrad", tagging_parm->pressgrad);
+  tagging_parm->use_pressgrad =
+    pp.query("pressgrad", tagging_parm->pressgrad) != 0;
   pp.query("max_pressgrad_lev", tagging_parm->max_pressgrad_lev);
 
-  tagging_parm->use_velerr = pp.query("velerr", tagging_parm->velerr);
+  tagging_parm->use_velerr = pp.query("velerr", tagging_parm->velerr) != 0;
   pp.query("max_velerr_lev", tagging_parm->max_velerr_lev);
-  tagging_parm->use_velgrad = pp.query("velgrad", tagging_parm->velgrad);
+  tagging_parm->use_velgrad = pp.query("velgrad", tagging_parm->velgrad) != 0;
   pp.query("max_velgrad_lev", tagging_parm->max_velgrad_lev);
 
-  tagging_parm->use_vorterr = pp.query("vorterr", tagging_parm->vorterr);
+  tagging_parm->use_vorterr = pp.query("vorterr", tagging_parm->vorterr) != 0;
   pp.query("max_vorterr_lev", tagging_parm->max_vorterr_lev);
 
-  tagging_parm->use_temperr = pp.query("temperr", tagging_parm->temperr);
+  tagging_parm->use_temperr = pp.query("temperr", tagging_parm->temperr) != 0;
   pp.query("max_temperr_lev", tagging_parm->max_temperr_lev);
-  tagging_parm->use_lotemperr = pp.query("lotemperr", tagging_parm->lotemperr);
+  tagging_parm->use_lotemperr =
+    pp.query("lotemperr", tagging_parm->lotemperr) != 0;
   pp.query("max_lotemperr_lev", tagging_parm->max_lotemperr_lev);
-  tagging_parm->use_tempgrad = pp.query("tempgrad", tagging_parm->tempgrad);
+  tagging_parm->use_tempgrad =
+    pp.query("tempgrad", tagging_parm->tempgrad) != 0;
   pp.query("max_tempgrad_lev", tagging_parm->max_tempgrad_lev);
 
-  tagging_parm->use_ftracerr = pp.query("ftracerr", tagging_parm->ftracerr);
+  tagging_parm->use_ftracerr =
+    pp.query("ftracerr", tagging_parm->ftracerr) != 0;
   pp.query("max_ftracerr_lev", tagging_parm->max_ftracerr_lev);
-  tagging_parm->use_ftracgrad = pp.query("ftracgrad", tagging_parm->ftracgrad);
+  tagging_parm->use_ftracgrad =
+    pp.query("ftracgrad", tagging_parm->ftracgrad) != 0;
   pp.query("max_ftracgrad_lev", tagging_parm->max_ftracgrad_lev);
 
   pp.query("vfracerr", tagging_parm->vfracerr);
