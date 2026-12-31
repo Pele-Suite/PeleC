@@ -1942,8 +1942,9 @@ PeleC::errorEst(
       }
 
       // Tagging magnitude of vorticity
-      if ((tagging_parm->use_vorterr &&
-           (level < tagging_parm->max_vorterr_lev))) {
+      if (
+        (tagging_parm->use_vorterr &&
+         (level < tagging_parm->max_vorterr_lev))) {
         S_derData.setVal<amrex::RunOn::Device>(0.0, datbox);
         pc_dermagvort(
           tilebox, S_derData, ncp, Sfab.nComp(), S_data[mfi], geom, time, bc,
@@ -2273,8 +2274,9 @@ PeleC::init_les()
   amrex::Print()
     << "WARNING: LES is not supported for multi-component systems\n";
 #endif
-  if (std::is_same_v<
-        pele::physics::PhysicsType::eos_type, pele::physics::eos::SRK>) {
+  if (
+    std::is_same_v<
+      pele::physics::PhysicsType::eos_type, pele::physics::eos::SRK>) {
     amrex::Abort("LES is not supported for non-ideal equations of state");
   }
 }
