@@ -6,6 +6,7 @@
 
 #include "PelePhysics.H"
 #include "IndexDefines.H"
+#include "GeomMetric.H"
 
 #ifdef PELEC_MULTICOMPONENT_DIFFUSION
 
@@ -36,7 +37,7 @@ pc_mc_species_energy_flux(
   const amrex::Array4<const amrex::Real>& q,
   const amrex::Array4<const amrex::Real>& coef_cc,
   const amrex::Array4<amrex::EBCellFlag const>& flags,
-  const amrex::Array4<const amrex::Real>& area,
+  const GeomMetric& area,
   const amrex::Array4<amrex::Real>& flx,
   const amrex::Real dxinv,
   const int dir,

@@ -59,7 +59,7 @@ PeleC::volWgtSum(
   }
 
   // Dot does the parallel reduction unless local is true
-  return amrex::MultiFab::Dot(*mf, 0, volume, 0, 1, 0, local);
+  return amrex::MultiFab::Dot(*mf, 0, makeVolume(), 0, 1, 0, local);
 }
 
 amrex::Real
@@ -82,8 +82,7 @@ PeleC::volWgtSquaredSum(const std::string& name, amrex::Real time, bool local)
 
   amrex::MultiFab::Multiply(*mf, *mf, 0, 0, 1, 0);
 
-  amrex::MultiFab vol(grids, dmap, 1, 0);
-  amrex::MultiFab::Copy(vol, volume, 0, 0, 1, 0);
+  amrex::MultiFab vol = makeVolume();
   if (eb_in_domain) {
     amrex::MultiFab::Multiply(vol, vfrac, 0, 0, 1, 0);
   }
@@ -111,8 +110,7 @@ PeleC ::volWgtSquaredSumDiff(int comp, amrex::Real /*time*/, bool local)
 
   amrex::MultiFab::Multiply(diff, diff, 0, 0, 1, 0);
 
-  amrex::MultiFab vol(grids, dmap, 1, 0);
-  amrex::MultiFab::Copy(vol, volume, 0, 0, 1, 0);
+  amrex::MultiFab vol = makeVolume();
   if (eb_in_domain) {
     amrex::MultiFab::Multiply(vol, vfrac, 0, 0, 1, 0);
   }
@@ -138,7 +136,7 @@ PeleC::volWgtSumMF(
     amrex::MultiFab::Multiply(vol, vfrac, 0, 0, 1, 0);
   }
 
-  return amrex::MultiFab::Dot(vol, 0, volume, 0, 1, 0, local);
+  return amrex::MultiFab::Dot(vol, 0, makeVolume(), 0, 1, 0, local);
 }
 
 amrex::Real

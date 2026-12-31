@@ -197,13 +197,12 @@ computeFluxDiv(
   const amrex::MFIter& mfi,
   const amrex::Box& vbox,
   amrex::GpuArray<amrex::Array4<amrex::Real>, AMREX_SPACEDIM>& flx,
-  const amrex::MultiFab& volume)
+  const GeomMetric& vol)
 {
   auto const& Lterm = LESTerm.array(mfi);
   setV(vbox, NVAR, Lterm, 0.0);
   {
     BL_PROFILE("PeleC::pc_flux_div()");
-    auto const& vol = volume.array(mfi);
     amrex::ParallelFor(
       vbox, NVAR, [=] AMREX_GPU_DEVICE(int i, int j, int k, int n) noexcept {
         pc_flux_div(
@@ -305,10 +304,7 @@ PeleC::getSmagorinskyLESTerm(
 
       // Compute extensive LES fluxes, F.A
       amrex::Array<amrex::FArrayBox, AMREX_SPACEDIM> flux_ec;
-      const amrex::GpuArray<
-        const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>
-        a{{AMREX_D_DECL(
-          area[0].array(mfi), area[1].array(mfi), area[2].array(mfi))}};
+      const auto a = areaMetrics(mfi);
       amrex::GpuArray<amrex::Array4<amrex::Real>, AMREX_SPACEDIM> flx;
       resizeAndSetFlux(eboxes, flx, flux_ec);
       {
@@ -327,7 +323,7 @@ PeleC::getSmagorinskyLESTerm(
       }
 
       // Compute flux divergence (1/Vol).Div(F.A)
-      computeFluxDiv(LESTerm, mfi, vbox, flx, volume);
+      computeFluxDiv(LESTerm, mfi, vbox, flx, volMetric(mfi));
 
       // Refluxing
       updateFluxRegistersLES(
@@ -604,10 +600,7 @@ PeleC::getDynamicSmagorinskyLESTerm(
       // Compute the fluxes at the faces: all values passed are at faces
       // except for Q, V, and Lterm
       amrex::Array<amrex::FArrayBox, AMREX_SPACEDIM> flux_ec;
-      const amrex::GpuArray<
-        const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>
-        a{{AMREX_D_DECL(
-          area[0].array(mfi), area[1].array(mfi), area[2].array(mfi))}};
+      const auto a = areaMetrics(mfi);
       amrex::GpuArray<amrex::Array4<amrex::Real>, AMREX_SPACEDIM> flx;
       resizeAndSetFlux(eboxes, flx, flux_ec);
       {
@@ -623,7 +616,7 @@ PeleC::getDynamicSmagorinskyLESTerm(
       }
 
       // Compute flux divergence (1/Vol).Div(F.A)
-      computeFluxDiv(LESTerm, mfi, vbox, flx, volume);
+      computeFluxDiv(LESTerm, mfi, vbox, flx, volMetric(mfi));
 
       // Refluxing
       updateFluxRegistersLES(
@@ -711,10 +704,7 @@ PeleC::getWALELESTerm(
       // Compute extensive LES fluxes, F.A
       amrex::Array<amrex::FArrayBox, AMREX_SPACEDIM> flux_ec;
 
-      const amrex::GpuArray<
-        const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>
-        a{{AMREX_D_DECL(
-          area[0].array(mfi), area[1].array(mfi), area[2].array(mfi))}};
+      const auto a = areaMetrics(mfi);
       amrex::GpuArray<amrex::Array4<amrex::Real>, AMREX_SPACEDIM> flx;
       resizeAndSetFlux(eboxes, flx, flux_ec);
       {
@@ -733,7 +723,7 @@ PeleC::getWALELESTerm(
       }
 
       // Compute flux divergence (1/Vol).Div(F.A)
-      computeFluxDiv(LESTerm, mfi, vbox, flx, volume);
+      computeFluxDiv(LESTerm, mfi, vbox, flx, volMetric(mfi));
 
       // Refluxing
       updateFluxRegistersLES(
@@ -821,10 +811,7 @@ PeleC::getVremanLESTerm(
 
       // Compute extensive LES fluxes, F.A
       amrex::Array<amrex::FArrayBox, AMREX_SPACEDIM> flux_ec;
-      const amrex::GpuArray<
-        const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>
-        a{{AMREX_D_DECL(
-          area[0].array(mfi), area[1].array(mfi), area[2].array(mfi))}};
+      const auto a = areaMetrics(mfi);
       amrex::GpuArray<amrex::Array4<amrex::Real>, AMREX_SPACEDIM> flx;
       resizeAndSetFlux(eboxes, flx, flux_ec);
       {
@@ -843,7 +830,7 @@ PeleC::getVremanLESTerm(
       }
 
       // Compute flux divergence (1/Vol).Div(F.A)
-      computeFluxDiv(LESTerm, mfi, vbox, flx, volume);
+      computeFluxDiv(LESTerm, mfi, vbox, flx, volMetric(mfi));
 
       // Refluxing
       updateFluxRegistersLES(

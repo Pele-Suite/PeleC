@@ -192,8 +192,7 @@ PeleC::problem_post_timestep()
       &rhoE_residual, 1, amrex::ParallelDescriptor::IOProcessorNumber());
 
     // Get the norm and normalize it
-    amrex::MultiFab vol(grids, dmap, 1, 0);
-    amrex::MultiFab::Copy(vol, volume, 0, 0, 1, 0);
+    amrex::MultiFab vol = makeVolume();
     if (eb_in_domain) {
       amrex::MultiFab::Multiply(vol, vfrac, 0, 0, 1, 0);
     }

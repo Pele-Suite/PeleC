@@ -6,6 +6,7 @@
 
 #include "IndexDefines.H"
 #include "EBStencilTypes.H"
+#include "GeomMetric.H"
 #include "PelePhysics.H"
 #include "PeleCUtilities.H"
 #include "GradUtil.H"
@@ -164,7 +165,7 @@ pc_diffusion_flux_eb(
   const amrex::Array4<const amrex::Real>& q,
   const amrex::GpuArray<amrex::Real, dComp_lambda + 1>& coef,
   const amrex::Array4<amrex::EBCellFlag const>& flags,
-  const amrex::Array4<const amrex::Real>& area,
+  const GeomMetric& area,
   const amrex::Array4<amrex::Real>& flx,
   amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& dxinv,
   const int dir)
@@ -348,7 +349,7 @@ pc_diffusion_flux(
   const int k,
   const amrex::Array4<const amrex::Real>& q,
   const amrex::GpuArray<amrex::Real, dComp_lambda + 1>& coef,
-  const amrex::Array4<const amrex::Real>& area,
+  const GeomMetric& area,
   const amrex::Array4<amrex::Real>& flx,
   amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& dxinv,
   const int dir)
@@ -472,7 +473,7 @@ pc_flux_div(
     const amrex::Array4<const amrex::Real>& fx,
     const amrex::Array4<const amrex::Real>& fy,
     const amrex::Array4<const amrex::Real>& fz),
-  const amrex::Array4<const amrex::Real>& V,
+  const GeomMetric& V,
   const amrex::Array4<amrex::Real>& D)
 {
   D(i, j, k, n) =
@@ -496,7 +497,7 @@ pc_isothermal_wall_fluxes(
   const amrex::Array4<const amrex::Real>& q,
   const amrex::Array4<const amrex::Real>& Twall_arr,
   const amrex::Array4<amrex::EBCellFlag const>& flags,
-  const amrex::Array4<const amrex::Real>& area,
+  const GeomMetric& area,
   const amrex::Array4<amrex::Real>& flx,
   const amrex::GeometryData& geomdata,
   pele::physics::transport::TransParm<

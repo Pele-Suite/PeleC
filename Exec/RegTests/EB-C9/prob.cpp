@@ -79,7 +79,7 @@ PeleC::problem_post_timestep()
       &rho_err, 1, amrex::ParallelDescriptor::IOProcessorNumber());
 
     // Get the norm and normalize it
-    amrex::Real V = volume.sum(0, false);
+    amrex::Real V = makeVolume().sum(0, false);
     rho_err = std::sqrt(rho_err / V);
 
     if (amrex::ParallelDescriptor::IOProcessor()) {
