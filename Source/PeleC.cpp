@@ -772,7 +772,6 @@ PeleC::buildMetrics()
   if (geom.IsCartesian()) {
     // Constant on the level: keep the numbers, not arrays of them. The
     // expressions are the ones amrex::CoordSys fills the arrays with.
-    const amrex::Real* dx = geom.CellSize();
     cell_volume = AMREX_D_TERM(dx[0], *dx[1], *dx[2]);
 #if AMREX_SPACEDIM == 1
     face_area[0] = 1.0;
