@@ -75,10 +75,8 @@ PeleC::do_mol_advance(
     molSrc_new.define(grids, dmap, NVAR, 0, amrex::MFInfo(), Factory());
   }
 
-  if (!do_react) {
-    get_new_data(Reactions_Type).setVal(0.0);
-  }
-  const amrex::MultiFab& I_R = get_new_data(Reactions_Type);
+  // Read only under do_react; without reactions the state does not exist.
+  const amrex::MultiFab& I_R = do_react ? get_new_data(Reactions_Type) : S_new;
 
   set_body_state(S_old);
   set_body_state(S_new);
@@ -366,7 +364,6 @@ PeleC::do_sdc_iteration(
     react_state(time, dt);
   } else {
     construct_Snew(S_new, S_old, dt);
-    get_new_data(Reactions_Type).setVal(0);
   }
 
   computeTemp(S_new, ng_src);
