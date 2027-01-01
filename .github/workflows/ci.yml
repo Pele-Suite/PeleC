@@ -48,7 +48,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: Pele-Suite/PelePhysics/.github/workflows/detect-changes.yml@a190398a3a1c65738a7e28e62849be462e700e40
+    uses: Pele-Suite/PelePhysics/.github/workflows/detect-changes.yml@6434d0487c2dc3ff30a5aa09d1e2d8070ca97bad
 
   Formatting:
     needs: Detect-Changes
