@@ -92,9 +92,7 @@ PeleC::getMOLSrcTerm(
     for (amrex::MFIter mfi(MOLSrcTerm, amrex::TilingIfNotGPU()); mfi.isValid();
          ++mfi) {
       const amrex::Box vbox = mfi.tilebox();
-      int ng = numGrow();
-      const amrex::Box gbox = amrex::grow(vbox, ng);
-      const amrex::Box cbox = amrex::grow(vbox, ng - 1);
+      const int ng = numGrow();
       auto const& MOLSrc = MOLSrcTerm.array(mfi);
 
       amrex::Real wt = amrex::ParallelDescriptor::second();
@@ -111,7 +109,17 @@ PeleC::getMOLSrcTerm(
       // Note on typ: if interior cells (vbox) are all covered, no need to
       // do anything. But otherwise, we need to do EB stuff if there are any
       // cut cells within 1 grow cell (cbox) due to EB redistribute
-      typ = flag_fab.getType(cbox);
+      typ = flag_fab.getType(amrex::grow(vbox, ng - 1));
+
+      // The wide boxes serve the EB redistribution, the flux filter, the
+      // diffusion stencils and a source term with ghost cells. Without any
+      // of them only the hyperbolic fluxes on the faces of vbox are used:
+      // they need slopes one cell out and primitives two cells out.
+      const bool tight_boxes = (typ == amrex::FabType::regular) &&
+                               (!use_explicit_filter) && (!do_diffuse) &&
+                               (MOLSrcTerm.nGrow() == 0);
+      const amrex::Box gbox = amrex::grow(vbox, tight_boxes ? 2 : ng);
+      const amrex::Box cbox = amrex::grow(vbox, tight_boxes ? 1 : ng - 1);
 
       const amrex::Box ebfluxbox = amrex::grow(vbox, 3);
 
