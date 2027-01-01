@@ -766,16 +766,34 @@ PeleC::buildMetrics()
   }
 
   volume.clear();
-  volume.define(
-    grids, dmap, 1, numGrow(), amrex::MFInfo(), amrex::FArrayBoxFactory());
-  geom.GetVolume(volume);
+  for (auto& a : area) {
+    a.clear();
+  }
+  if (geom.IsCartesian()) {
+    // Constant on the level: keep the numbers, not arrays of them. The
+    // expressions are the ones amrex::CoordSys fills the arrays with.
+    cell_volume = AMREX_D_TERM(dx[0], *dx[1], *dx[2]);
+#if AMREX_SPACEDIM == 1
+    face_area[0] = 1.0;
+#elif AMREX_SPACEDIM == 2
+    face_area[0] = dx[1];
+    face_area[1] = dx[0];
+#else
+    face_area[0] = dx[1] * dx[2];
+    face_area[1] = dx[0] * dx[2];
+    face_area[2] = dx[0] * dx[1];
+#endif
+  } else {
+    volume.define(
+      grids, dmap, 1, numGrow(), amrex::MFInfo(), amrex::FArrayBoxFactory());
+    geom.GetVolume(volume);
 
-  for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
-    area[dir].clear();
-    area[dir].define(
-      getEdgeBoxArray(dir), dmap, 1, numGrow(), amrex::MFInfo(),
-      amrex::FArrayBoxFactory());
-    geom.GetFaceArea(area[dir], dir);
+    for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
+      area[dir].define(
+        getEdgeBoxArray(dir), dmap, 1, numGrow(), amrex::MFInfo(),
+        amrex::FArrayBoxFactory());
+      geom.GetFaceArea(area[dir], dir);
+    }
   }
 
   vfrac.clear();
@@ -1703,8 +1721,8 @@ PeleC::avgDown(int state_indx)
     PeleC& fine_lev = getLevel(level + 1);
 
     amrex::EB_average_down(
-      S_fine, S_crse, fine_lev.Volume(), fine_lev.volFrac(), 0, S_fine.nComp(),
-      fine_ratio);
+      S_fine, S_crse, fine_lev.makeVolume(), fine_lev.volFrac(), 0,
+      S_fine.nComp(), fine_ratio);
 
     if (state_indx == State_Type) {
       set_body_state(S_crse); // TODO: Is this necessary?
@@ -2328,18 +2346,22 @@ PeleC::init_filters()
       Factory());
   }
 
-  volume.clear();
-  volume.define(
-    grids, dmap, 1, numGrow() + nGrowF, amrex::MFInfo(),
-    amrex::FArrayBoxFactory());
-  geom.GetVolume(volume);
-
-  for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
-    area[dir].clear();
-    area[dir].define(
-      getEdgeBoxArray(dir), dmap, 1, numGrow() + nGrowF, amrex::MFInfo(),
+  // The explicit filter widens the stencils, and with them the stored
+  // metrics; on a Cartesian grid there is nothing stored to widen.
+  if (!geom.IsCartesian()) {
+    volume.clear();
+    volume.define(
+      grids, dmap, 1, numGrow() + nGrowF, amrex::MFInfo(),
       amrex::FArrayBoxFactory());
-    geom.GetFaceArea(area[dir], dir);
+    geom.GetVolume(volume);
+
+    for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
+      area[dir].clear();
+      area[dir].define(
+        getEdgeBoxArray(dir), dmap, 1, numGrow() + nGrowF, amrex::MFInfo(),
+        amrex::FArrayBoxFactory());
+      geom.GetFaceArea(area[dir], dir);
+    }
   }
 }
 

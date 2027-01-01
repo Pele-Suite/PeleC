@@ -145,11 +145,7 @@ PeleC::construct_hydro_source(
         const amrex::GpuArray<const amrex::Array4<amrex::Real>, AMREX_SPACEDIM>
           flx_arr{
             {AMREX_D_DECL(flux[0].array(), flux[1].array(), flux[2].array())}};
-        const amrex::GpuArray<
-          const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>
-          a{{AMREX_D_DECL(
-            area[0].const_array(mfi), area[1].const_array(mfi),
-            area[2].const_array(mfi))}};
+        const auto a = areaMetrics(mfi);
 
         amrex::FArrayBox dm_as_fine(
           amrex::Box::TheUnitBox(), hydro_source.nComp(),
@@ -216,7 +212,7 @@ PeleC::construct_hydro_source(
             time, fbx, domain_lo, domain_hi, phys_bc.lo(), phys_bc.hi(), sarr,
             hyd_src, qarr, qauxar, srcqarr, dx, dt, ppm_type, plm_iorder,
             use_flattening, use_hybrid_weno, weno_scheme, difmag, flx_arr, a,
-            volume.array(mfi), cflLoc);
+            volMetric(mfi), cflLoc);
         } else if (flag_fab.getType(fbxg_i) == amrex::FabType::multivalued) {
           amrex::Abort("multi-valued cells are not supported");
         }
@@ -293,9 +289,8 @@ pc_umdrv(
   const int weno_scheme,
   const amrex::Real difmag,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, AMREX_SPACEDIM>& flx,
-  const amrex::GpuArray<const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>&
-    a,
-  amrex::Array4<amrex::Real> const& vol,
+  const amrex::GpuArray<GeomMetric, AMREX_SPACEDIM>& a,
+  GeomMetric const& vol,
   amrex::Real /*cflLoc*/)
 {
   // Set Up for Hydro Flux Calculations
@@ -351,8 +346,7 @@ pc_adjust_fluxes(
   const amrex::Box& bx,
   const amrex::Array4<const amrex::Real>& u,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, AMREX_SPACEDIM>& flx,
-  const amrex::GpuArray<const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>&
-    a,
+  const amrex::GpuArray<GeomMetric, AMREX_SPACEDIM>& a,
   const amrex::Array4<const amrex::Real>& divu,
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>& del,
   const int* domlo,
@@ -516,7 +510,7 @@ pc_consup(
   const amrex::Box& bx,
   const amrex::Array4<amrex::Real>& update,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, AMREX_SPACEDIM>& flx,
-  const amrex::Array4<const amrex::Real>& vol,
+  const GeomMetric& vol,
   const amrex::Array4<const amrex::Real>& pdivu)
 {
   BL_PROFILE("PeleC::pc_consup()");

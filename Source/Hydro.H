@@ -816,7 +816,7 @@ pc_ext_flx(
   const int j,
   const int k,
   amrex::Array4<amrex::Real> const& flx,
-  amrex::Array4<const amrex::Real> const& a)
+  GeomMetric const& a)
 {
   amrex::Real area = a(i, j, k); // avoid reading from global memory NVAR times
   for (int n = 0; n < NVAR; ++n) {
@@ -851,7 +851,7 @@ pc_update(
   const int k,
   amrex::Array4<amrex::Real> const& update,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, AMREX_SPACEDIM>& flx,
-  amrex::Array4<const amrex::Real> const& vol,
+  GeomMetric const& vol,
   amrex::Array4<const amrex::Real> const& pdivu)
 {
   amrex::Real v = vol(i, j, k);
@@ -889,9 +889,8 @@ void pc_umdrv(
   const int weno_scheme,
   const amrex::Real difmag,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, AMREX_SPACEDIM>& flx,
-  const amrex::GpuArray<const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>&
-    a,
-  amrex::Array4<amrex::Real> const& vol,
+  const amrex::GpuArray<GeomMetric, AMREX_SPACEDIM>& a,
+  GeomMetric const& vol,
   amrex::Real cflLoc);
 
 void pc_umdrv_eb(
@@ -935,8 +934,7 @@ void pc_adjust_fluxes(
   const amrex::Box& bx,
   const amrex::Array4<const amrex::Real>& u,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, AMREX_SPACEDIM>& flx,
-  const amrex::GpuArray<const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>&
-    a,
+  const amrex::GpuArray<GeomMetric, AMREX_SPACEDIM>& a,
   const amrex::Array4<const amrex::Real>& divu,
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>& del,
   const int* domlo,
@@ -966,7 +964,7 @@ void pc_consup(
   const amrex::Box& bx,
   const amrex::Array4<amrex::Real>& update,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, AMREX_SPACEDIM>& flx,
-  const amrex::Array4<const amrex::Real>& vol,
+  const GeomMetric& vol,
   const amrex::Array4<const amrex::Real>& pdivu);
 
 void pc_consup_eb(

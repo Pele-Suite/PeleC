@@ -306,10 +306,7 @@ PeleC::getMOLSrcTerm(
         amrex::surroundingNodes(cbox, 0), amrex::surroundingNodes(cbox, 1),
         amrex::surroundingNodes(cbox, 2))};
       amrex::GpuArray<amrex::Array4<amrex::Real>, AMREX_SPACEDIM> flx;
-      const amrex::GpuArray<
-        const amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>
-        area_arr{{AMREX_D_DECL(
-          area[0].array(mfi), area[1].array(mfi), area[2].array(mfi))}};
+      const auto area_arr = areaMetrics(mfi);
       for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
         flux_ec[dir].resize(eboxes[dir], NVAR, amrex::The_Async_Arena());
         flx[dir] = flux_ec[dir].array();
@@ -594,7 +591,7 @@ PeleC::getMOLSrcTerm(
         // Compute flux divergence (1/Vol).Div(F.A)
         {
           BL_PROFILE("PeleC::pc_flux_div()");
-          auto const& vol = volume.array(mfi);
+          const auto vol = volMetric(mfi);
           amrex::ParallelFor(
             cbox, NVAR,
             [=] AMREX_GPU_DEVICE(int i, int j, int k, int n) noexcept {
@@ -632,7 +629,7 @@ PeleC::getMOLSrcTerm(
         // Compute flux divergence (1/Vol).Div(F.A)
         {
           BL_PROFILE("PeleC::pc_flux_div()");
-          auto const& vol = volume.array(mfi);
+          const auto vol = volMetric(mfi);
           amrex::ParallelFor(
             cbox, NVAR,
             [=] AMREX_GPU_DEVICE(int i, int j, int k, int n) noexcept {

@@ -84,7 +84,7 @@ pc_smagorinsky_sfs_term(
   const int k,
   const amrex::Array4<const amrex::Real>& q,
   const amrex::Array4<const amrex::Real>& td,
-  const amrex::Array4<const amrex::Real>& a,
+  const GeomMetric& a,
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
   const int dir,
   const amrex::Real Cs,
@@ -369,7 +369,7 @@ pc_dynamic_smagorinsky_sfs_term(
   const amrex::Array4<const amrex::Real>& alpha,
   const amrex::Array4<const amrex::Real>& flux_T,
   const amrex::Array4<const amrex::Real>& coeff,
-  const amrex::Array4<const amrex::Real>& a,
+  const GeomMetric& a,
   const int dir,
   const amrex::Array4<amrex::Real>& flx)
 {
@@ -519,7 +519,7 @@ pc_wale_sfs_term(
   const int k,
   const amrex::Array4<const amrex::Real>& q,
   const amrex::Array4<const amrex::Real>& td,
-  const amrex::Array4<const amrex::Real>& a,
+  const GeomMetric& a,
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
   const int dir,
   const amrex::Real Cw,
@@ -666,7 +666,7 @@ pc_vreman_sfs_term(
   const int k,
   const amrex::Array4<const amrex::Real>& q,
   const amrex::Array4<const amrex::Real>& td,
-  const amrex::Array4<const amrex::Real>& a,
+  const GeomMetric& a,
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
   const int dir,
   const amrex::Real Cs,
@@ -742,7 +742,7 @@ void computeFluxDiv(
   const amrex::MFIter& mfi,
   const amrex::Box& vbox,
   amrex::GpuArray<amrex::Array4<amrex::Real>, AMREX_SPACEDIM>& flx,
-  const amrex::MultiFab& volume);
+  const GeomMetric& vol);
 
 #endif // AMREX_SPACEDIM == 3
 #endif

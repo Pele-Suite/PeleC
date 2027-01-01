@@ -26,6 +26,7 @@
 #include "SparseData.H"
 #include "EBStencilTypes.H"
 #include "DiagBase.H"
+#include "GeomMetric.H"
 
 enum StateType { State_Type = 0, Reactions_Type, Work_Estimate_Type };
 
@@ -296,12 +297,15 @@ public:
   static std::unique_ptr<SprayParticleContainer> GhostPC;
 #endif
 
-  // Get problem metrics.
-  amrex::MultiFab* Area();
-  amrex::MultiFab& Area(int dir);
+  // Cell volume and face areas of this level as the kernels read them: a
+  // constant on a Cartesian grid, the stored arrays otherwise (GeomMetric.H).
+  GeomMetric volMetric(const amrex::MFIter& mfi) const;
+  amrex::GpuArray<GeomMetric, AMREX_SPACEDIM>
+  areaMetrics(const amrex::MFIter& mfi) const;
 
-  // The volume of the multifab.
-  amrex::MultiFab& Volume();
+  // The cell volumes of this level as a MultiFab without ghost cells, built
+  // on request for the diagnostics and for the EB average-down.
+  amrex::MultiFab makeVolume() const;
 
   // Set time levels of state data.
   void setTimeLevel(
@@ -849,6 +853,12 @@ protected:
   static void stopJob();
 
   // The data.
+  // Cell volume and face areas. On a Cartesian grid they are constants and
+  // only cell_volume and face_area are set; the arrays are defined in r-z
+  // and spherical coordinates, where they vary with radius.
+  amrex::Real cell_volume = 0.0;
+  amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> face_area = {
+    AMREX_D_DECL(0.0, 0.0, 0.0)};
   amrex::MultiFab volume;
   amrex::MultiFab area[AMREX_SPACEDIM];
   amrex::MultiFab dLogArea[1];
@@ -986,24 +996,35 @@ PeleC::numGrow()
 }
 
 AMREX_FORCE_INLINE
-amrex::MultiFab*
-PeleC::Area()
+GeomMetric
+PeleC::volMetric(const amrex::MFIter& mfi) const
 {
-  return area;
+  return geom.IsCartesian() ? GeomMetric(cell_volume)
+                            : GeomMetric(volume.const_array(mfi));
 }
 
 AMREX_FORCE_INLINE
-amrex::MultiFab&
-PeleC::Area(int dir)
+amrex::GpuArray<GeomMetric, AMREX_SPACEDIM>
+PeleC::areaMetrics(const amrex::MFIter& mfi) const
 {
-  return area[dir];
+  if (geom.IsCartesian()) {
+    return {AMREX_D_DECL(
+      GeomMetric(face_area[0]), GeomMetric(face_area[1]),
+      GeomMetric(face_area[2]))};
+  }
+  return {AMREX_D_DECL(
+    GeomMetric(area[0].const_array(mfi)), GeomMetric(area[1].const_array(mfi)),
+    GeomMetric(area[2].const_array(mfi)))};
 }
 
 AMREX_FORCE_INLINE
-amrex::MultiFab&
-PeleC::Volume()
+amrex::MultiFab
+PeleC::makeVolume() const
 {
-  return volume;
+  amrex::MultiFab vol(
+    grids, dmap, 1, 0, amrex::MFInfo(), amrex::FArrayBoxFactory());
+  geom.GetVolume(vol);
+  return vol;
 }
 
 AMREX_FORCE_INLINE

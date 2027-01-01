@@ -8,6 +8,7 @@
 #include "IndexDefines.H"
 #include "Riemann.H"
 #include "EB.H"
+#include "GeomMetric.H"
 
 AMREX_GPU_DEVICE
 AMREX_FORCE_INLINE
@@ -1041,10 +1042,8 @@ pc_pdivu(
     amrex::Array4<const amrex::Real> const& q2,
     amrex::Array4<const amrex::Real> const& q3),
   AMREX_D_DECL(
-    amrex::Array4<const amrex::Real> const& a1,
-    amrex::Array4<const amrex::Real> const& a2,
-    amrex::Array4<const amrex::Real> const& a3),
-  amrex::Array4<const amrex::Real> const& vol)
+    GeomMetric const& a1, GeomMetric const& a2, GeomMetric const& a3),
+  GeomMetric const& vol)
 {
   pdivu(i, j, k) = 0.5 *
                    (AMREX_D_TERM(
@@ -1147,9 +1146,9 @@ void pc_umeth_3D(
   amrex::Array4<const amrex::Real> const& srcQ,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, 3>& flx,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, 3>& qec,
-  const amrex::GpuArray<const amrex::Array4<const amrex::Real>, 3>& a,
+  const amrex::GpuArray<GeomMetric, 3>& a,
   amrex::Array4<amrex::Real> const& pdivu,
-  amrex::Array4<const amrex::Real> const& vol,
+  GeomMetric const& vol,
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>& del,
   const amrex::Real dt,
   const int ppm_type,
@@ -1190,9 +1189,9 @@ void pc_umeth_2D(
   amrex::Array4<const amrex::Real> const& srcQ,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, 2>& flx,
   const amrex::GpuArray<const amrex::Array4<amrex::Real>, 2>& qec,
-  const amrex::GpuArray<const amrex::Array4<const amrex::Real>, 2>& a,
+  const amrex::GpuArray<GeomMetric, 2>& a,
   amrex::Array4<amrex::Real> const& pdivu,
-  amrex::Array4<const amrex::Real> const& vol,
+  GeomMetric const& vol,
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>& del,
   const amrex::Real dt,
   const int ppm_type,
