@@ -23,6 +23,23 @@ struct TaggingParm
   amrex::Real vfracerr = 1.0e10;
   amrex::Real detag_eb_factor = 3.0;
 
+  // Whether each threshold was given in the input. A criterion that was not
+  // given is not evaluated, and the derived field it would read is not
+  // computed.
+  bool use_denerr = false;
+  bool use_dengrad = false;
+  bool use_denratio = false;
+  bool use_presserr = false;
+  bool use_pressgrad = false;
+  bool use_velerr = false;
+  bool use_velgrad = false;
+  bool use_vorterr = false;
+  bool use_temperr = false;
+  bool use_lotemperr = false;
+  bool use_tempgrad = false;
+  bool use_ftracerr = false;
+  bool use_ftracgrad = false;
+
   std::string eb_refine_type = "static";
 
   int max_denerr_lev = 10;
