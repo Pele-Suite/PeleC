@@ -1,6 +1,6 @@
 .. highlight:: rst
 
-.. Warning:: This documentation is a work in progress. It is reasonably complete and hopefully useful but is likely error prone and in places misleading.
+.. note:: The source code and the regression inputs in ``Exec/RegTests`` are the reference. Where a page here disagrees with them, please report it at `github.com/Pele-Suite/PeleC/issues <https://github.com/Pele-Suite/PeleC/issues>`_.
 
 
 Introduction
@@ -38,7 +38,7 @@ Modules for describing the equation of state, diffusion transport model, and rea
 Development
 -----------
 
-A separate developers guide does not yet exist; along with the algorithmic description in this Users' Guide, doxygen documentation exists in place and an input file exists in `PeleC/Docs` that can be build using:
+Notes for developers are in :ref:`the development reference <DevelopmentReference>` and :ref:`Testing <Testing>`. Doxygen documentation of the source can be built from ``PeleC/Docs/doxygen``:
 
 ::
 

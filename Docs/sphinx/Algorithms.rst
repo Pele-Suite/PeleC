@@ -52,7 +52,7 @@ With time-implicit reactions, the final update is iterated:
 Hyperbolics
 -----------
 
-Two hyperbolic treatments are available: Piecewise Parabolic Method and the Method of Lines.
+Two hyperbolic treatments are available: an unsplit Godunov method with piecewise linear or piecewise parabolic reconstruction (``do_mol = 0``, the default), and the Method of Lines (``do_mol = 1``).
 
 Piecewise Parabolic Method (PPM)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -71,38 +71,32 @@ For ``ppm_type = 0``, one can control the order of the construction of the slope
 * ``plm_iorder = 2`` uses the :math:`i-1`, :math:`i`, and :math:`i+1` cells to form a slope;
 * ``plm_iorder = 4`` (default) uses the :math:`i-2`, :math:`i-1`, :math:`i`, :math:`i+1`, and :math:`i+2` cells to form a slope.
 
-.. note::
+Any other value of ``ppm_type`` stops the run with an error, and with
+embedded boundaries only ``ppm_type = 0`` is accepted. The former Fortran
+source had two further variants, an "extrema preserving" PPM
+(``ppm_type = 2``) and a PPM/WENO hybrid (``ppm_type = 3``). Neither
+value exists in the current source; the hybrid is available through
+``use_hybrid_weno``, described next.
 
-   The following description of PPM implementations are only available
-   in the (deprecated) Fortran source code. Efforts are ongoing to
-   port all the PPM variants into the C++ source code.
-
-Currently in PeleC Fortran source, there are 4 variants that can be
-chosen through the ``ppm_type`` flag:
-
-* ``ppm_type = 0`` uses a piecewise linear interpolation to reconstruct values at face.
-* ``ppm_type = 1`` is the original PPM method presented in Colella and Woodward [JCP 1984].
-* ``ppm_type = 2`` is the "extrema preserving" variant of the PPM method.
-* ``ppm_type = 3`` is a new hybrid PPM/WENO method developed by Motheau and Wakefield [CAMCOS 2020], that replace the interpolation and slope limiting procedures by a WENO reconstruction.
-
-In the remainder of this section, the extrema preserving PPM method, i.e ``ppm_type = 2``, is presented. Note that the implementation
-in PeleC is a recollection of different extension of the PPM method published in Miller and Colella [JCP 2002] and Colella and Sekora [JCP 2008].
-The actual implementation in PeleC is described in the paper `Motheau and Wakefield, Investigation of finite-volume methods to capture shocks and turbulence spectra in compressible flows  [CAMCOS 2020]`, 
-and the following description is taken from that paper. Note that the algorithm is presented here in 1D
-for simplicity, but can be trivially extended to 2D and 3D. 
-
-Note also that the hybrid PPM/WENO method is described in the
-aforementioned paper. This hybrid strategy presents far better results
-in terms of capture of turbulent spectra rather than the other PPM
-methods. When ``ppm_type = 1`` and `use_hybrid_weno = true` is used, the
-WENO reconstruction method can be selected with ``weno_scheme``:
+With ``ppm_type = 1`` and ``use_hybrid_weno = true``, the PPM
+interpolation and slope limiting are replaced by a WENO reconstruction,
+following `Motheau and Wakefield, Investigation of finite-volume methods
+to capture shocks and turbulence spectra in compressible flows [CAMCOS
+2020]`. The WENO scheme is selected with ``weno_scheme``:
 
 * ``weno_scheme = 0`` is the classical 5th order WENO-JS of Jiang and Shu [JCP 1996].
 * ``weno_scheme = 1`` is the 5th order WENO-Z method of Borges et al. [JCP 2008].
 * ``weno_scheme = 2`` is the 7th order WENO-Z.
 * ``weno_scheme = 3`` is the 3rd order WENO-Z.
 
-By default, ``weno_scheme = 1`` is selected and `use_hybrid_weno = false`.
+By default, ``weno_scheme = 1`` is selected and ``use_hybrid_weno = false``.
+
+The rest of this section describes ``ppm_type = 1`` as implemented in
+``Source/PPM.H`` (reconstruction and parabola integrals),
+``Source/PPM.cpp`` (characteristic tracing) and ``flatten`` in
+``Source/Godunov.H``. It follows the presentation of Motheau and
+Wakefield and is given in 1D for simplicity; the same steps are applied
+in each direction.
 
 
 System of primitive variables
@@ -147,7 +141,9 @@ In one dimension, this comes:
   
 
 Note that here, the system of primitive variables has been extended to include an additional equation for the internal energy,
-denoted :math:`e`. This avoids several calls to the equation of state, especially in the Riemann solver step. 
+denoted :math:`e`. The implementation reconstructs :math:`\rho e` with the other variables but does not use its traced value: after the tracing,
+:math:`\rho e` at the edge is recomputed from the equation of state with the traced density, pressure and mass fractions.
+The mass fractions and the transverse velocities are carried by the :math:`u` wave alone.
 
 The eigenvalues of the matrix :math:`\mathbf{A}_x` are given by:
 
@@ -176,11 +172,11 @@ The left row eigenvectors, normalized so that :math:`\mathbf{l}_x\cdot\mathbf{r}
    \left(\begin{array}{ccccc}
    0 & -\frac{\rho}{2c} &  \frac{1}{2c^2}  & 0 \\
    1 & 0  & -\frac{1}{c^2}  & 0 \\
-   0 & 0 &  -\frac{h}{c^2}  & 0 \\
+   0 & 0 &  -\frac{h}{c^2}  & 1 \\
    0 & \frac{\rho}{2c} & \frac{1}{2c^2}  & 0
    \end{array}\right).
 
-Note that here, :math:`c` and :math:`h` are the sound speed and the enthalpy, respectively.
+Note that here, :math:`c` and :math:`h = e + p/\rho` are the sound speed and the specific enthalpy, respectively.
 
 Edge state prediction
 #####################
@@ -202,7 +198,10 @@ First, the average cross-cell difference is computed for each primitive variable
 In order to enforce monotonicity, :math:`\delta q_i` is limited with the van Leer [1979] method:
 
 .. math::
-  \delta q_i^* = \min \left(|\delta q_i|,2|q_{i+1}-q_i|,2|q_i - q_{i-1}|\right)\text{sgn}\left(\delta q_i\right),
+  \delta q_i^* = \begin{cases}
+  \min \left(|\delta q_i|,2|q_{i+1}-q_i|,2|q_i - q_{i-1}|\right)\text{sgn}\left(\delta q_i\right), & \text{if}\; \left(q_{i+1}-q_i\right)\left(q_i - q_{i-1}\right) > 0, \\
+  0, & \text{otherwise},
+  \end{cases}
 
 and the interpolation of the primitive values to the cell face :math:`q_{i+\frac{1}{2}}` is estimated with:
  
@@ -215,10 +214,9 @@ In order to enforce that :math:`q_{i+\frac{1}{2}}` lies between the adjacent cel
   \min\left(q_i,q_{i+1} \right) \leqslant q_{i+\frac{1}{2}} \leqslant \max\left(q_i,q_{i+1} \right).
 
 The next step is to set the values of :math:`q_{R,i-\frac{1}{2}}` and :math:`q_{L,i+\frac{1}{2}}`, which are the right and left state at the edges bounding a computational cell.
-Here, a quartic limiter is employed in order to enforce that the interpolated parabolic profile is monotone.
-The procedure proposed by Miller [2002] is adopted, which slightly differs from the original one proposed in Colella [1984]. In Miller [2002], this specific procedure is followed
-by the imposition of another limiter based on a flattening parameter to prevent artificial extrema in the reconstructed values. Here in PeleC, the order of imposition
-of the different limiting procedures is reversed.
+Two limiters are applied, in this order: a flattening of the profile near strong shocks, and then a limiter that enforces
+that the interpolated parabolic profile is monotone. The second is the form given by Colella and Sekora [2008], which differs slightly from
+the original one of Colella and Woodward [1984].
 
 First, the edge state values are defined as:
 
@@ -230,60 +228,57 @@ First, the edge state values are defined as:
 Then the flattening limiter is imposed as follows:
 
 .. math::
-  q_{L,i+\frac{1}{2}} \leftarrow \chi_i q_{L,i+\frac{1}{2}} + \left(1+\chi_i\right) q_i,
+  q_{L,i+\frac{1}{2}} \leftarrow \chi_i q_{L,i+\frac{1}{2}} + \left(1-\chi_i\right) q_i,
 
-  q_{R,i-\frac{1}{2}} \leftarrow \chi_i q_{R,i-\frac{1}{2}} + \left(1+\chi_i\right) q_i,
+  q_{R,i-\frac{1}{2}} \leftarrow \chi_i q_{R,i-\frac{1}{2}} + \left(1-\chi_i\right) q_i,
   
 
-where :math:`\chi_i` is a flattening coefficient computed from the local pressure, and its evaluation is presented below.
+where :math:`\chi_i` is a flattening coefficient computed from the local pressure and velocity: :math:`\chi_i = 1` leaves the profile unchanged and
+:math:`\chi_i = 0` reduces it to the cell average. With ``use_flattening = 0``, :math:`\chi_i = 1` everywhere. Its evaluation is presented below.
 
-A non-dimensional shock resolution parameter :math:`\beta_{x,ijk}` is constructed in cell :math:`ijk` according to the equation given below.
-
-.. math::
-
-  \beta_{x,ijk} = \frac{|P_{i+1,j,k} - P_{i-1,j,k}|}{|P_{i+2,j,k}-P_{i-2,j,k}|}
-
-If :math:`\beta_{x,ijk}` is small, then any discontinuity is assumed to be well resolved. If :math:`\beta_{x,ijk}` is 0.5 then the pressure :math:`P` is linear across four consecutive cells in the i-th direction.
-A minimum value of :math:`\tilde \chi_{x,i,j,k}` is now calculated using two additional parameters :math:`a_0` and :math:`a_1` as,
+A non-dimensional shock resolution parameter :math:`\beta_{x,i}` is constructed in cell :math:`i` (the indices :math:`j,k` are omitted) as
 
 .. math::
-	\tilde \chi_{x,i,j,k}^{min} = max(0,min(1,\frac{a_1-\beta}{a_1-a_0}))
 
-The values of :math:`a_0` and :math:`a_1` are fixed as :math:`0.75` and :math:`0.85` respectively.
+  \beta_{x,i} = \frac{|P_{i+1} - P_{i-1}|}{|P_{i+2}-P_{i-2}|}.
 
-The flattening parameter :math:`\tilde \chi_{x,ijk}` is now defined as,
+If :math:`\beta_{x,i}` is 0.5 the pressure :math:`P` is linear across the stencil; values near 1 indicate a jump confined to two cells.
+It is turned into a ramp with two parameters :math:`a_0 = 0.75` and :math:`a_1 = 0.85`,
 
 .. math::
-	\tilde \chi_{x,ijk} =\begin{cases}
-    max(\tilde \chi_{x,i,j,k}^{min},min(1,\frac{Z_1-Z_{x,ijk}}{Z_1-Z_0}), & \text{if $q_{x,i+1,j,k}<q_{x,i-1,j,k}$}.\\
-    1, & \text{otherwise}.
+	z_{x,i} = \max\left(0,\min\left(1,\frac{\beta_{x,i}-a_0}{a_1-a_0}\right)\right),
+
+which is applied only where the cell is in a shock, that is, where the pressure jump is strong and the flow is compressive:
+
+.. math::
+	\hat\chi_{x,i} =\begin{cases}
+    1, & \text{if}\; \dfrac{|P_{i+1} - P_{i-1}|}{\min\left(P_{i+1},P_{i-1}\right)} > 0.33 \;\text{and}\; u_{i-1} - u_{i+1} \geqslant 0,\\
+    0, & \text{otherwise}.
   \end{cases}
 
-with the non-dimensional shock strength parameter :math:`Z_{x,ijk}` defined as,
+The coefficient in direction :math:`x` takes the stronger of the values in the cell and in its neighbour :math:`i_s` on the low-pressure side
+(:math:`i_s = i-1` if :math:`P_{i+1} > P_{i-1}`, and :math:`i_s = i+1` otherwise):
 
 .. math::
-	Z_{x,ijk} = \frac{|P_{i+1,j,k} - P_{i-1,j,k}|}{\rho c^2}
-	
-For the case of three-dimensional flows, the limiter :math:`\chi_{ijk}` is then computed using the equation given below,
+	\tilde \chi_{x,i} = 1 - \max\left(\hat\chi_{x,i}\, z_{x,i},\; \hat\chi_{x,i_s}\, z_{x,i_s}\right).
+
+The flattening coefficient of the cell is the smallest over the directions,
 
 .. math::
-	\chi_{ijk} = min(\tilde \chi_{x,i-1,j,k},\tilde \chi_{x,i,j,k},\tilde \chi_{x,i+1,j,k},\\
-	 \tilde \chi_{y,i,j-1,k},\tilde \chi_{y,i,j,k},\tilde \chi_{y,i,j+1,k},\tilde \chi_{z,i,j,k-1},\tilde \chi_{z,i,j,k}, \tilde \chi_{z,i,j,k+1}),
-	
-	
-  
-  
-  
-  
-  
+	\chi_{ijk} = \min\left(\tilde \chi_{x,ijk},\tilde \chi_{y,ijk},\tilde \chi_{z,ijk}\right),
 
+and the same :math:`\chi_{ijk}` is used for the reconstruction in every direction. Where the stencil of three cells on either side is not
+available, :math:`\tilde\chi = 1`.
 
 Finally, the monotonization is performed with the following procedure:
 
 .. math::
-   q_{L,i+\frac{1}{2}} = q_{R,i-\frac{1}{2}} = q_i \hspace{0.8cm} &\text{if}  \hspace{0.2cm}   \left(q_{L,i+\frac{1}{2}} - q_i \right)\left(q_i - q_{R,i-\frac{1}{2}}\right) > 0, \\
-  q_{L,i+\frac{1}{2}} = 3 q_i - 2 q_{R,i-\frac{1}{2}} \hspace{0.8cm} &\text{if}  \hspace{0.2cm} |q_{L,i+\frac{1}{2}}-q_i| \geqslant 2|q_{R,i-\frac{1}{2}}-q_i|, \\ 
-  q_{R,i-\frac{1}{2}} = 3 q_i - 2 q_{L,i+\frac{1}{2}} \hspace{0.8cm} &\text{if}  \hspace{0.2cm} |q_{R,i-\frac{1}{2}}-q_i| \geqslant 2|q_{L,i+\frac{1}{2}}-q_i|.
+   q_{L,i+\frac{1}{2}} = q_{R,i-\frac{1}{2}} = q_i \hspace{0.8cm} &\text{if}  \hspace{0.2cm}   \left(q_{L,i+\frac{1}{2}} - q_i \right)\left(q_i - q_{R,i-\frac{1}{2}}\right) \leqslant 0, \\
+  q_{L,i+\frac{1}{2}} = 3 q_i - 2 q_{R,i-\frac{1}{2}} \hspace{0.8cm} &\text{otherwise, if}  \hspace{0.2cm} |q_{L,i+\frac{1}{2}}-q_i| \geqslant 2|q_{R,i-\frac{1}{2}}-q_i|, \\ 
+  q_{R,i-\frac{1}{2}} = 3 q_i - 2 q_{L,i+\frac{1}{2}} \hspace{0.8cm} &\text{otherwise, if}  \hspace{0.2cm} |q_{R,i-\frac{1}{2}}-q_i| \geqslant 2|q_{L,i+\frac{1}{2}}-q_i|.
+
+With ``use_hybrid_weno = true`` the two edge values come from the WENO reconstruction instead, and neither the flattening nor this
+limiter is applied to them; the steps below are unchanged.
   
 
 
@@ -303,7 +298,7 @@ characteristic wave :math:`\lambda_k`. The average is defined by the following i
 
     \mathcal{I}^{(k)}_{-} \left(q_i \right) &= \frac{1}{\sigma_k \Delta x}\int^{((i-1/2)+\sigma_k)\Delta x}_{(i-1/2)\Delta x} q_i^I\left(x\right){\rm d}x,
 
-with :math:`\sigma_k = |\lambda_k|\Delta t / \Delta x`, where :math:`\lambda_k=\{u-c,u,u,u+c\}`, while :math:`\Delta t` and :math:`\Delta x` are the discretization
+with :math:`\sigma_k = |\lambda_k|\Delta t / \Delta x`, where :math:`\lambda_k=\{u-c,u,u,u+c\}` is evaluated at the cell centre, while :math:`\Delta t` and :math:`\Delta x` are the discretization
 step in time and space, respectively, with the assumption that :math:`\Delta x` is constant in the computational domain.
 
 The parabolic profile is defined by
@@ -326,10 +321,14 @@ and
 Substituting :eq:`parabolic_profile` in :eq:`int_parab_2` leads to the following explicit formulations:
 
 .. math::
-    \mathcal{I}^{(k)}_{+} \left(q_i \right) &= q_{L,i+\frac{1}{2}} - \frac{\sigma_k}{2}\left[q_{L,i+\frac{1}{2}} - q_{L,i+\frac{1}{2}} - \left(1-\frac{2}{3}\sigma_k \right) q_{i,6} \right],
+    \mathcal{I}^{(k)}_{+} \left(q_i \right) &= q_{L,i+\frac{1}{2}} - \frac{\sigma_k}{2}\left[q_{L,i+\frac{1}{2}} - q_{R,i-\frac{1}{2}} - \left(1-\frac{2}{3}\sigma_k \right) q_{i,6} \right],
 
-  \mathcal{I}^{(k)}_{-} \left(q_i \right) &= q_{R,i-\frac{1}{2}} + \frac{\sigma_k}{2}\left[q_{L,i+\frac{1}{2}} - q_{L,i+\frac{1}{2}} + \left(1-\frac{2}{3}\sigma_k \right) q_{i,6} \right].
-  
+  \mathcal{I}^{(k)}_{-} \left(q_i \right) &= q_{R,i-\frac{1}{2}} + \frac{\sigma_k}{2}\left[q_{L,i+\frac{1}{2}} - q_{R,i-\frac{1}{2}} + \left(1-\frac{2}{3}\sigma_k \right) q_{i,6} \right].
+
+These hold for a wave that moves toward the face concerned (:math:`\lambda_k > 0` for :math:`\mathcal{I}_{+}`, :math:`\lambda_k < 0` for
+:math:`\mathcal{I}_{-}`). For a wave that moves away from it the edge value itself is used:
+:math:`\mathcal{I}^{(k)}_{+} = q_{L,i+\frac{1}{2}}` and :math:`\mathcal{I}^{(k)}_{-} = q_{R,i-\frac{1}{2}}`.
+
 
 * Characteristic tracing and flux reconstruction
 
@@ -338,22 +337,22 @@ This procedure is complex, especially in multi-dimensions where transverse terms
 In 1D, the left and right edge states are computed as follows:
 
 .. math::
-  q_{L,i+\frac{1}{2}}^{n+\frac{1}{2}} &= \mathcal{I}^{(k=u+c)}_{+} - \sum_{k:\lambda_k \geqslant 0} \beta_k \mathbf{l}_k \cdot \left[\mathcal{I}^{(k=u+c)}_{+}-\mathcal{I}^{(k)}_{+}  \right] \mathbf{r}_k + \frac{\Delta t}{2} S_i^n,
+  q_{L,i+\frac{1}{2}}^{n+\frac{1}{2}} &= \mathcal{I}^{(k=u+c)}_{+} - \sum_{k:\lambda_k > 0} \mathbf{l}_k \cdot \left[\mathcal{I}^{(k=u+c)}_{+}-\mathcal{I}^{(k)}_{+}  \right] \mathbf{r}_k,
 
-  q_{R,i-\frac{1}{2}}^{n+\frac{1}{2}} &= \mathcal{I}^{(k=u-c)}_{-} - \sum_{k:\lambda_k \leqslant 0} \beta_k \mathbf{l}_k \cdot \left[\mathcal{I}^{(k=u-c)}_{-}-\mathcal{I}^{(k)}_{-}  \right] \mathbf{r}_k + \frac{\Delta t}{2} S_i^n. 
-  
+  q_{R,i-\frac{1}{2}}^{n+\frac{1}{2}} &= \mathcal{I}^{(k=u-c)}_{-} - \sum_{k:\lambda_k \leqslant 0} \mathbf{l}_k \cdot \left[\mathcal{I}^{(k=u-c)}_{-}-\mathcal{I}^{(k)}_{-}  \right] \mathbf{r}_k,
 
-where 
+where :math:`\mathbf{l}_k` and :math:`\mathbf{r}_k` are the left row and right column of the matrices defined at :eq:`matrix_rx` and :eq:`matrix_lx` for each eigenvalue :math:`k`.
+The first term is the reference state, the average under the fastest wave moving toward the face, and the sums add the jumps
+carried by the waves that reach it. The eigenvectors are evaluated at the reference state, and the waves are selected with the
+cell-centred :math:`u` and :math:`c`.
 
-.. math::
+Three points of the implementation differ from the general form of the method:
 
-   \beta_k = \begin{cases}
-        \frac{1}{2}, & \text{if}\;\lambda_k = 0,  \\
-        1, & \text{otherwise},
-    \end{cases}
-
-and :math:`\mathbf{l}_k` and :math:`\mathbf{r}_k` are the left row and right column of the matrices defined at :eq:`matrix_lx` and :eq:`matrix_rx` for each eigenvalue :math:`k`.
-Note that here, :math:`S_i^n` represents any source terms at time :math:`n` to include in the characteristic tracing operation.
+* Source terms are not included in this step. They are added to the edge states together with the transverse corrections
+  (``pc_transd`` and related functions in ``Source/Godunov.H``).
+* Only :math:`\rho`, the normal velocity and :math:`p` are obtained from the characteristic projection. The transverse velocities and the mass
+  fractions are :math:`\mathcal{I}^{(k=u)}_{\pm}`, and :math:`\rho e` is recomputed from the equation of state.
+* The traced density and pressure are kept positive by a floor at the smallest representable number.
 
  
 Finally, the time-centered fluxes are computed using an approximate Riemann problem solver. At the end of this procedure the primitive variables are centered in time at :math:`n+1/2`,

@@ -1,53 +1,103 @@
-#.. _Testing:
+.. _Testing:
 
 Testing and Verification
 ------------------------
 
-Testing and verification of PeleC can be performed using CTest, which is included in the CMake build system. If one builds PeleC with CMake, the testing suite, and the verification suite, can be enabled during the CMake configure step. A nightly test is reflected on the dashboard `here <https://my.cdash.org/index.php?project=Pele>`_ .
+PeleC is tested with CTest, which is part of the CMake build. Configuring PeleC with CMake always defines the test suite; the options below select which tests are included and whether results are compared with reference ("gold") plot files. The same suite runs in GitHub Actions on every pull request.
 
-An example ``cmake`` configure command performed in the ``Build`` directory in PeleC is shown below with options relevant to the testing suite:
+An example configure command, run from a build directory inside the PeleC checkout (``Build/cmake.sh`` is a fuller example):
 
 ::
 
-  cmake -DCMAKE_INSTALL_PREFIX:PATH=./install \
-        -DCMAKE_BUILD_TYPE:STRING=Release \
+  cmake -DCMAKE_BUILD_TYPE:STRING=Release \
+        -DPELE_DIM:STRING=3 \
         -DPELE_ENABLE_MPI:BOOL=ON \
         -DCMAKE_CXX_COMPILER:STRING=mpicxx \
         -DCMAKE_C_COMPILER:STRING=mpicc \
-        -DENABLE_FCOMPARE:BOOL=ON \
-        -DENABLE_TESTS:BOOL=ON \
-        -DENABLE_FCOMPARE_FOR_TESTS:BOOL=OFF \
-        -DPELE_ENABLE_MASA:BOOL=ON \
-        -DMASA_DIR:STRING=/path/to/masa/dir \
-        -DPELE_USE_CPP:BOOL=ON \
+        -DPELE_ENABLE_MASA:BOOL=OFF \
         ..
 
-While performing a ``cmake -LAH ..`` command will give descriptions of every option for the CMake project. Descriptions of particular options regarding the testing suite are listed below:
+``cmake -LAH ..`` lists every option with its description. Those that concern testing are:
 
-**ENABLE_FCOMPARE** -- builds the ``fcompare`` utility from AMReX as well as the executable(s), to allow for testing differences between plot files
+**PELE_DIM** -- the number of dimensions, 2 or 3. Some tests are registered for one of them only.
 
-**ENABLE_TESTS** -- enables the base level regression test suite that will check whether each test will run its executable to completion successfully
+**PELE_ENABLE_FCOMPARE_FOR_TESTS** -- after each regression test, compare its plot file with a gold file using AMReX's ``fcompare``. Needs **PELE_REFERENCE_GOLDS_DIRECTORY**, an existing directory of gold files.
 
-**ENABLE_FCOMPARE_FOR_TESTS** -- enables an additional step in the regression tests where the ``fcompare`` program from AMReX will also test for differences in the plots generated from the tests against "gold" files which contain previously verified results to machine precision
+**PELE_SAVE_GOLDS** -- after each regression test, copy its plot file into **PELE_SAVED_GOLDS_DIRECTORY**, which must exist. This is how gold files are made. They are stored under ``<system>/<compiler>/<compiler version>``, because results are reproducible to the last bit only for one platform and compiler.
 
-**ENABLE_MASA** -- enables the verification suite which checks that PeleC is second order accurate using several additional tests, but note that the verification tests can take a significant amount of time to run and certain Python modules are expected to exist on the user's system to generate PNG plot files
+**PELE_ENABLE_FCOMPARE** -- build ``fcompare`` without comparing in the tests.
 
-**PELE_ENABLE_MASA** and **MASA_DIR** -- are required when the verification suite is enabled to perform the method of manufactured solutions
+**PELE_ENABLE_MASA** -- include the tests that use the method of manufactured solutions. They need the MASA library (``-DMASA_DIR=/path/to/masa``), are not available with CUDA or in single precision, and the order-of-accuracy tests among them take a long time.
 
+**PELE_ENABLE_FPE_TRAP_FOR_TESTS** -- run the tests with floating-point exception trapping where the build supports it (on by default).
+
+**PELE_ENABLE_SANITIZE_FOR_TESTS** -- leave out some long MMS tests, for builds with sanitizers.
+
+Several tests check their output with Python scripts run by ``nosetests`` (for example mass conservation and order of accuracy). Without it those tests report a failure even when the run itself succeeded; CI installs it with ``pip install pynose numpy pandas``.
 
 Building the Tests
 ~~~~~~~~~~~~~~~~~~
 
-Once the user has performed the CMake configure step, the ``make`` command will build every executable required for each test. In this step, it is highly beneficial for the user to use the ``-j`` option for ``make`` to build source files in parallel. It is also beneficial if the user has access to the Ninja build system which is described in the section on building PeleC.
+After the configure step, ``make`` (or ``ninja``, if CMake was configured with ``-G Ninja``) builds one executable per case directory in ``Exec/RegTests``; several tests usually share an executable. Build in parallel with ``-j``.
 
 Running the Tests
 ~~~~~~~~~~~~~~~~~
 
-Once the test executables are built, CTest also creates working directories for each test within the ``Build`` directory where plot files will be output, etc. This directory is analogous to the source location of the tests in ``Testing/test_files``.
+Run ``ctest`` in the build directory. Each test runs in its own working directory, ``Exec/RegTests/<case>/<test_name>`` under the build directory, to which the test's input file and the case's ``.dat``, ``.py`` and ``.stl`` files are copied at configure time. Regression tests run for 10 steps, on 4 MPI ranks when MPI is enabled (2 with CUDA).
 
-To run the test suite, run ``ctest`` in the ``Build`` directory. CTest will run the tests and report their exit status. Useful options for CTest are ``-VV`` which runs in a verbose mode where the output of each test can be seen. ``-R`` where a regex string can be used to run specific sets of tests. ``-j`` where CTest will bin pack and run tests in parallel based on how many processes each test is specified to use and fit them into the amount of cores available on the machine. ``-L`` where the subset of tests containing a particular label will be run. Output for the last set of tests run is available in the ``Build`` directory in ``Testing/Temporary/LastTest.log``.
+Useful options are ``-VV`` for the output of each test, ``-R <regex>`` to select tests by name, ``-L <label>`` and ``-LE <label>`` to select or exclude by label, ``-j <n>`` to run tests in parallel within ``n`` cores, and ``--output-on-failure``. The labels are ``regression``, ``verification``, ``unit`` and ``no-ci``; the last marks tests too expensive for CI, which runs ``ctest -LE no-ci``. The output of the last run is in ``Testing/Temporary/LastTest.log``.
+
+Comparing with a Reference
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+No gold files are kept in the repository. To check that a change leaves results unchanged, make the gold files from the unmodified code and compare the modified code with them:
+
+::
+
+  # in a build of the reference version, for example development
+  cmake -DPELE_SAVE_GOLDS:BOOL=ON -DPELE_SAVED_GOLDS_DIRECTORY:PATH=/path/to/golds <other options> ..
+  make -j && ctest -L regression
+
+  # in a build of the modified version, same compiler and options
+  cmake -DPELE_ENABLE_FCOMPARE_FOR_TESTS:BOOL=ON -DPELE_REFERENCE_GOLDS_DIRECTORY:PATH=/path/to/golds <other options> ..
+  make -j && ctest -L regression
+
+The comparison is at zero tolerance on CPUs and at :math:`10^{-12}` with CUDA. Continuous integration does the same for every pull request, with the ``development`` branch as the other version, on Ubuntu in 2D and 3D. A change that alters results therefore fails that check by design, and the pull request should say which tests move and why.
+
+Results that depend on the order of floating-point sums can differ between the two builds at round-off for reasons other than the arithmetic of the change. In particular, AMReX's assignment of boxes to MPI ranks depends on the memory in use, so a change in the memory footprint can alter tests that combine embedded boundaries, refinement and MPI. Running the two versions on one rank separates this from a real difference.
+
+Continuous Integration
+~~~~~~~~~~~~~~~~~~~~~~
+
+The workflow in ``.github/workflows/ci.yml`` runs on every pull request and on pushes to ``development``:
+
+* ``Formatting`` -- ``clang-format`` with the configuration of PelePhysics;
+* ``CPU-GNUmake`` -- debug builds and short runs of several cases with GNU Make, including OpenMP, single precision, soot and spray;
+* ``CPU-CMake`` -- the CTest suite on Ubuntu in 2D and 3D (Release, with the reference comparison above, and one Debug test), and builds on macOS;
+* ``CPU-CMake-SINGLE`` -- single-precision builds;
+* ``GPU-CUDA``, ``GPU-HIP``, ``GPU-SYCL`` -- GPU builds, which are compiled but not run;
+* ``NSCBC-Driver`` -- the 1-D driver in ``Verification/NSCBC1D`` (see :ref:`NSCBC`);
+* ``Lint-clang-tidy``, ``Lint-codeql``, ``Lint-codespell`` -- static analysis and spelling. The GCC debug builds treat compiler warnings as failures.
+
+Results of nightly test runs have been posted to the CDash dashboard `here <https://my.cdash.org/index.php?project=Pele>`_ by ``Tests/CTestNightlyScript.cmake``.
 
 Adding Tests
 ~~~~~~~~~~~~
 
-Developers are encouraged to add tests to PeleC and in this section we describe how the tests are organized in the CTest framework. The locations of the tests are in ``PeleC/Tests``. To add a test, first create a test directory with a name in ``PeleC/Exec/<test_exe>/tests/<test_name>``. Place the input file for the test as ``PeleC/Tests/<test_exe>/tests/<test_name>/<test_name>.i`` along with any other files necessary for the test. Any file in the test directory will be copied during CMake configure to the test's working directory. Next, edit the ``PeleC/Tests/CMakeLists.txt`` file, add the test to the list. Note there are different categories of tests and if your test falls outside of these categories, a new function to add the test will need to be created. After these steps, your test will be automatically added to the test suite database when doing the CMake configure with the testing suite enabled.
+A test is an input file for one of the cases in ``Exec/RegTests`` and one line in ``Tests/CMakeLists.txt``:
+
+1. Put the input file in the case directory as ``Exec/RegTests/<case>/<test_name>.inp``. A new case directory also needs a ``CMakeLists.txt`` like those of the existing cases, and an entry in ``Exec/RegTests/CMakeLists.txt``.
+2. Register the test in ``Tests/CMakeLists.txt`` with the function for its category, for example ``add_test_r(<test_name> <case>)``:
+
+   * ``add_test_r`` -- regression test: run 10 steps and, when enabled, compare the plot file with the gold file;
+   * ``add_test_rv`` -- the same, followed by the mass-conservation check of ``Tests/test_masscons.py``;
+   * ``add_test_re`` -- regression test left out of CI (label ``no-ci``);
+   * ``add_test_rf`` -- regression test expected to fail;
+   * ``add_test_rn`` -- regression test run without floating-point exception trapping;
+   * ``add_test_v1``, ``add_test_v2`` -- verification tests checked by a Python script, at one resolution or over a list of resolutions (order of accuracy);
+   * ``add_test_u`` -- unit test.
+
+   An optional last argument gives the test's cost, which CTest uses to start expensive tests first.
+3. Configure again. The test is then part of the suite.
+
+Keep a regression test short: it runs for 10 steps in CI, in 2D and 3D unless it is registered for one of them only.
