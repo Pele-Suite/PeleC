@@ -5,8 +5,8 @@
 
 #include "IndexDefines.H"
 #include "PeleC.H"
-#include "Riemann.H"
 #include "PelePhysics.H"
+#include "Riemann.H"
 
 AMREX_GPU_DEVICE
 AMREX_FORCE_INLINE
@@ -125,7 +125,8 @@ void pc_compute_hyp_mol_flux(
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> axis_loc,
   amrex::Real omega,
   int axisdir,
-  bool do_rf);
+  bool do_rf,
+  bool overwrite = false);
 
 void pc_compute_hyp_mol_flux_eb(
   amrex::Geometry const& geom,
