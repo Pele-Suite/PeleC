@@ -28,7 +28,14 @@
 #include "DiagBase.H"
 #include "GeomMetric.H"
 
-enum StateType { State_Type = 0, Reactions_Type, Work_Estimate_Type };
+// State data types. State_Type is always present. The reaction source and
+// the work estimate are registered only when the run uses them
+// (PeleC::variableSetUp); their index is -1 otherwise, and no data is
+// allocated, checkpointed or carried across a regrid for them.
+using StateType = int;
+constexpr StateType State_Type = 0;
+inline StateType Reactions_Type = -1;
+inline StateType Work_Estimate_Type = -1;
 
 // Create storage for all source terms.
 
@@ -605,6 +612,10 @@ public:
 
   static int numGrow();
 
+  // Whether anything forces the Godunov predictor: an active source term or
+  // reactions. When nothing does, the forcing array is not allocated.
+  static bool hasHydroSources() { return !src_list.empty() || do_react; }
+
   void react_state(
     amrex::Real time,
     amrex::Real dt,
@@ -783,6 +794,7 @@ protected:
   amrex::MultiFab Sborder;
 
   // Source terms to the hydrodynamics solve.
+  // Allocated only when hasHydroSources().
   amrex::MultiFab sources_for_hydro;
 
   // Source term representing hydrodynamics update.

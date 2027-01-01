@@ -101,9 +101,57 @@ PeleC::restart(amrex::Amr& papa, std::istream& is, bool bReadSpecial)
 
   AMREX_ASSERT(input_version >= 0);
 
+  // A checkpoint carries one record per state type registered when it was
+  // written, whether or not its data was stored. Earlier versions always
+  // registered the reaction source and the work estimate, so their files
+  // may hold more records than this run registers. Look ahead for the count
+  // so that the extra records can be stepped over below.
+  int nstate_in_file = 0;
+  {
+    const auto pos = is.tellg();
+    int level_in = 0;
+    amrex::Geometry geom_in;
+    amrex::BoxArray grids_in;
+    is >> level_in;
+    is >> geom_in;
+    if (bReadSpecial) {
+      amrex::readBoxArray(grids_in, is, bReadSpecial);
+    } else {
+      grids_in.readFrom(is);
+    }
+    is >> nstate_in_file;
+    is.seekg(pos);
+  }
+
   // Also need to mod checkPoint function to store the new version in a text
   // file
   AmrLevel::restart(papa, is, bReadSpecial);
+
+  {
+    const int ndesc = desc_lst.size();
+    int nread = ndesc;
+    if (ndesc > nstate_in_file) {
+      amrex::Vector<int> in_checkpoint(ndesc, 1);
+      set_state_in_checkpoint(in_checkpoint);
+      nread = 0;
+      for (const int present : in_checkpoint) {
+        nread += present;
+      }
+    }
+    for (int i = nread; i < nstate_in_file; ++i) {
+      amrex::Box domain_in;
+      amrex::BoxArray grids_in;
+      amrex::Real t = 0.0;
+      int nsets = 0;
+      std::string mf_name;
+      is >> domain_in;
+      grids_in.readFrom(is);
+      is >> t >> t >> t >> t >> nsets;
+      for (int n = 0; n < nsets; ++n) {
+        is >> mf_name;
+      }
+    }
+  }
 
   if (level == 0) {
     nscbc_registers_restart(papa.theRestartFile());
@@ -152,8 +200,10 @@ PeleC::restart(amrex::Amr& papa, std::istream& is, bool bReadSpecial)
       // use this after the hydro update to store the sum of the new-time
       // sources, so that we can compute the time derivative of the source
       // terms.
-      sources_for_hydro.define(
-        grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
+      if (hasHydroSources()) {
+        sources_for_hydro.define(
+          grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
+      }
     }
   } else {
     Sborder.define(
@@ -329,19 +379,16 @@ PeleC::setPlotVariables()
 
   bool plot_cost = do_react_load_balance || do_mol_load_balance;
   pp.query("plot_cost", plot_cost);
-  if (plot_cost) {
+  // The work estimate is registered whenever plot_cost is set or a load
+  // balance uses it (PeleC::variableSetUp); the reaction source only under
+  // do_react. A state that is not registered has no plot variables.
+  if (Work_Estimate_Type >= 0) {
     for (int i = 0; i < desc_lst[Work_Estimate_Type].nComp(); i++) {
-      amrex::Amr::addStatePlotVar(desc_lst[Work_Estimate_Type].name(i));
-    }
-  } else {
-    for (int i = 0; i < desc_lst[Work_Estimate_Type].nComp(); i++) {
-      amrex::Amr::deleteStatePlotVar(desc_lst[Work_Estimate_Type].name(i));
-    }
-  }
-
-  if (!do_react) {
-    for (int i = 0; i < desc_lst[Reactions_Type].nComp(); i++) {
-      amrex::Amr::deleteStatePlotVar(desc_lst[Reactions_Type].name(i));
+      if (plot_cost) {
+        amrex::Amr::addStatePlotVar(desc_lst[Work_Estimate_Type].name(i));
+      } else {
+        amrex::Amr::deleteStatePlotVar(desc_lst[Work_Estimate_Type].name(i));
+      }
     }
   }
 
@@ -371,7 +418,7 @@ PeleC::setPlotVariables()
 #endif
   int plot_reactions = 1;
   pp.query("plot_reactions", plot_reactions);
-  if (plot_reactions == 0) {
+  if (plot_reactions == 0 && Reactions_Type >= 0) {
     for (int i = 0; i < NUM_SPECIES + 2; i++) {
       amrex::Amr::deleteStatePlotVar(desc_lst[Reactions_Type].name(i));
     }
