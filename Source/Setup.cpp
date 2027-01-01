@@ -314,11 +314,13 @@ PeleC::variableSetUp()
 
   // Components 0:Numspec-1 are rho.omega_i
   // Component NUM_SPECIES is rho.edot = (rho.eout-rho.ein)
-  store_in_checkpoint = do_react;
-  desc_lst.addDescriptor(
-    Reactions_Type, amrex::IndexType::TheCellType(),
-    amrex::StateDescriptor::Point, 0, NUM_SPECIES + 2, interp,
-    state_data_extrap, store_in_checkpoint);
+  if (do_react) {
+    Reactions_Type = desc_lst.size();
+    desc_lst.addDescriptor(
+      Reactions_Type, amrex::IndexType::TheCellType(),
+      amrex::StateDescriptor::Point, 0, NUM_SPECIES + 2, interp,
+      state_data_extrap, store_in_checkpoint);
+  }
   amrex::Vector<amrex::BCRec> bcs(NVAR);
   amrex::Vector<std::string> name(NVAR);
   amrex::Vector<amrex::BCRec> react_bcs(NUM_SPECIES + 2);
@@ -453,19 +455,30 @@ PeleC::variableSetUp()
   amrex::StateDescriptor::BndryFunc bndryfunc2(pc_reactfill_hyp);
   bndryfunc2.setRunOnGPU(true);
 
-  desc_lst.setComponent(Reactions_Type, 0, react_name, react_bcs, bndryfunc2);
+  if (do_react) {
+    desc_lst.setComponent(Reactions_Type, 0, react_name, react_bcs, bndryfunc2);
+  }
 
   const bool workest_store_in_checkpoint = false;
   const bool workest_data_extrap = false;
-  desc_lst.addDescriptor(
-    Work_Estimate_Type, amrex::IndexType::TheCellType(),
-    amrex::StateDescriptor::Point, 0, 1, &amrex::pc_interp, workest_data_extrap,
-    workest_store_in_checkpoint);
-  // Because we use piecewise constant interpolation, we do not use bc and
-  // BndryFunc.
-  desc_lst.setComponent(
-    Work_Estimate_Type, 0, "WorkEstimate", bc,
-    amrex::StateDescriptor::BndryFunc(pc_nullfill));
+  // The work estimate exists only to drive load balancing or to be plotted.
+  bool plot_cost = do_react_load_balance || do_mol_load_balance;
+  {
+    amrex::ParmParse ppc("pelec");
+    ppc.query("plot_cost", plot_cost);
+  }
+  if (do_react_load_balance || do_mol_load_balance || plot_cost) {
+    Work_Estimate_Type = desc_lst.size();
+    desc_lst.addDescriptor(
+      Work_Estimate_Type, amrex::IndexType::TheCellType(),
+      amrex::StateDescriptor::Point, 0, 1, &amrex::pc_interp,
+      workest_data_extrap, workest_store_in_checkpoint);
+    // Because we use piecewise constant interpolation, we do not use bc and
+    // BndryFunc.
+    desc_lst.setComponent(
+      Work_Estimate_Type, 0, "WorkEstimate", bc,
+      amrex::StateDescriptor::BndryFunc(pc_nullfill));
+  }
 
   num_state_type = desc_lst.size();
 
@@ -746,6 +759,8 @@ PeleC::variableCleanUp()
   derive_lst.clear();
 
   desc_lst.clear();
+  Reactions_Type = -1;
+  Work_Estimate_Type = -1;
 
   clear_prob();
 
