@@ -1,3 +1,4 @@
+#include <type_traits>
 #include <memory>
 #ifdef AMREX_USE_OMP
 #include <omp.h>
@@ -673,8 +674,10 @@ PeleC::PeleC(
       // use this after the hydro update to store the sum of the new-time
       // sources, so that we can compute the time derivative of the source
       // terms.
-      sources_for_hydro.define(
-        grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
+      if (hasHydroSources()) {
+        sources_for_hydro.define(
+          grids, dmap, NVAR, numGrow(), amrex::MFInfo(), Factory());
+      }
     }
   } else {
     Sborder.define(grids, dmap, NVAR, nGrowS, amrex::MFInfo(), Factory());
@@ -693,7 +696,9 @@ PeleC::PeleC(
     }
   }
 
-  get_new_data(Reactions_Type).setVal(0.0);
+  if (do_react) {
+    get_new_data(Reactions_Type).setVal(0.0);
+  }
 
   // Don't need this in pure C++?
   // initialize the Godunov state array used in hydro -- we wait
@@ -857,7 +862,9 @@ PeleC::initData()
     amrex::Print() << "Initializing the data at level " << level << '\n';
   }
 
-  get_new_data(Reactions_Type).setVal(0.0);
+  if (do_react) {
+    get_new_data(Reactions_Type).setVal(0.0);
+  }
 
   if (do_mol_load_balance || do_react_load_balance) {
     get_new_data(Work_Estimate_Type).setVal(1.0);
@@ -916,13 +923,10 @@ PeleC::init(AmrLevel& old)
   amrex::MultiFab& S_new = get_new_data(State_Type);
   FillPatch(old, S_new, 0, cur_time, State_Type, 0, NVAR);
 
-  amrex::MultiFab& React_new = get_new_data(Reactions_Type);
-
   if (do_react) {
+    amrex::MultiFab& React_new = get_new_data(Reactions_Type);
     FillPatch(
       old, React_new, 0, cur_time, Reactions_Type, 0, React_new.nComp());
-  } else {
-    React_new.setVal(0);
   }
 
   if (do_mol_load_balance || do_react_load_balance) {
@@ -1665,7 +1669,9 @@ PeleC::avgDown()
   }
 
   avgDown(State_Type);
-  avgDown(Reactions_Type);
+  if (do_react) {
+    avgDown(Reactions_Type);
+  }
 }
 
 void
@@ -1766,8 +1772,56 @@ PeleC::errorEst(
     get_new_data(State_Type).DistributionMap(), NVAR, 1, amrex::MFInfo(),
     Factory());
   const amrex::Real cur_time = state[State_Type].curTime();
-  FillPatch(
-    *this, S_data, S_data.nGrow(), cur_time, State_Type, Density, NVAR, 0);
+
+  // Fill only the components that the criteria active on this level read.
+  // The whole state is filled when a criterion derives from all of it
+  // (pressure, the flame tracer), when the problem supplies its own tagging,
+  // which may read any component, or when a face has an external Dirichlet
+  // boundary, whose fill works on the whole state at once.
+  const auto active = [lev = level](const bool use, const int max_lev) {
+    return use && (lev < max_lev);
+  };
+  const auto& tp = *tagging_parm;
+  const bool tag_den = active(tp.use_denerr, tp.max_denerr_lev) ||
+                       active(tp.use_dengrad, tp.max_dengrad_lev) ||
+                       active(tp.use_denratio, tp.max_denratio_lev);
+  const bool tag_vel = active(tp.use_velerr, tp.max_velerr_lev) ||
+                       active(tp.use_velgrad, tp.max_velgrad_lev) ||
+                       active(tp.use_vorterr, tp.max_vorterr_lev);
+  const bool tag_temp = active(tp.use_temperr, tp.max_temperr_lev) ||
+                        active(tp.use_lotemperr, tp.max_lotemperr_lev) ||
+                        active(tp.use_tempgrad, tp.max_tempgrad_lev);
+  bool fill_all =
+    !std::is_same_v<
+      ProblemSpecificFunctions, DefaultProblemSpecificFunctions> ||
+    active(tp.use_presserr, tp.max_presserr_lev) ||
+    active(tp.use_pressgrad, tp.max_pressgrad_lev) ||
+    active(tp.use_ftracerr, tp.max_ftracerr_lev) ||
+    active(tp.use_ftracgrad, tp.max_ftracgrad_lev) ||
+    turb_inflow.is_initialized();
+  for (const auto& bcr : desc_lst[State_Type].getBCs()) {
+    for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
+      fill_all = fill_all || (bcr.lo(dir) == amrex::BCType::ext_dir) ||
+                 (bcr.hi(dir) == amrex::BCType::ext_dir);
+    }
+  }
+  const auto fill = [&](const int scomp, const int ncomp) {
+    FillPatch(
+      *this, S_data, S_data.nGrow(), cur_time, State_Type, scomp, ncomp, scomp);
+  };
+  if (fill_all) {
+    fill(Density, NVAR);
+  } else {
+    if (tag_den || tag_vel) {
+      fill(URHO, 1);
+    }
+    if (tag_vel) {
+      fill(UMX, 3);
+    }
+    if (tag_temp) {
+      fill(UTEMP, 1);
+    }
+  }
 
   amrex::Vector<amrex::BCRec> bcs(NVAR);
   const char tagval = amrex::TagBox::SET;
@@ -2341,9 +2395,11 @@ PeleC::init_filters()
     hydro_source.define(
       grids, dmap, NVAR, hydro_source.nGrow() + nGrowF, amrex::MFInfo(),
       Factory());
-    sources_for_hydro.define(
-      grids, dmap, NVAR, sources_for_hydro.nGrow() + nGrowF, amrex::MFInfo(),
-      Factory());
+    if (hasHydroSources()) {
+      sources_for_hydro.define(
+        grids, dmap, NVAR, sources_for_hydro.nGrow() + nGrowF, amrex::MFInfo(),
+        Factory());
+    }
   }
 
   // The explicit filter widens the stencils, and with them the stored
@@ -2445,16 +2501,21 @@ PeleC::do_diagnostics()
           amrlevel.get_new_data(State_Type).boxArray(),
           amrlevel.get_new_data(State_Type).DistributionMap(), NVAR, 1,
           amrex::MFInfo(), amrlevel.Factory());
-        amrex::MultiFab R_data(
-          amrlevel.get_new_data(Reactions_Type).boxArray(),
-          amrlevel.get_new_data(Reactions_Type).DistributionMap(),
-          NUM_SPECIES + 2, 1, amrex::MFInfo(), amrlevel.Factory());
+        amrex::MultiFab R_data;
+        if (do_react) {
+          R_data.define(
+            amrlevel.get_new_data(Reactions_Type).boxArray(),
+            amrlevel.get_new_data(Reactions_Type).DistributionMap(),
+            NUM_SPECIES + 2, 1, amrex::MFInfo(), amrlevel.Factory());
+        }
         FillPatch(
           amrlevel, S_data, S_data.nGrow(), cumtime, State_Type, Density, NVAR,
           0);
-        FillPatch(
-          amrlevel, R_data, R_data.nGrow(), cumtime, Reactions_Type, 0,
-          NUM_SPECIES + 2, 0);
+        if (do_react) {
+          FillPatch(
+            amrlevel, R_data, R_data.nGrow(), cumtime, Reactions_Type, 0,
+            NUM_SPECIES + 2, 0);
+        }
 
         diagMFVec[lev] = std::make_unique<amrex::MultiFab>(
           amrlevel.boxArray(), amrlevel.DistributionMap(), m_diagVars.size(),
