@@ -52,7 +52,7 @@ With time-implicit reactions, the final update is iterated:
 Hyperbolics
 -----------
 
-Two hyperbolic treatments are available: Piecewise Parabolic Method and the Method of Lines.
+Two hyperbolic treatments are available: an unsplit Godunov method with piecewise linear or piecewise parabolic reconstruction (``do_mol = 0``, the default), and the Method of Lines (``do_mol = 1``).
 
 Piecewise Parabolic Method (PPM)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -71,38 +71,36 @@ For ``ppm_type = 0``, one can control the order of the construction of the slope
 * ``plm_iorder = 2`` uses the :math:`i-1`, :math:`i`, and :math:`i+1` cells to form a slope;
 * ``plm_iorder = 4`` (default) uses the :math:`i-2`, :math:`i-1`, :math:`i`, :math:`i+1`, and :math:`i+2` cells to form a slope.
 
-.. note::
+Any other value of ``ppm_type`` stops the run with an error, and with
+embedded boundaries only ``ppm_type = 0`` is accepted. The former Fortran
+source had two further variants, an "extrema preserving" PPM
+(``ppm_type = 2``) and a PPM/WENO hybrid (``ppm_type = 3``). Neither
+value exists in the current source; the hybrid is available through
+``use_hybrid_weno``, described next.
 
-   The following description of PPM implementations are only available
-   in the (deprecated) Fortran source code. Efforts are ongoing to
-   port all the PPM variants into the C++ source code.
-
-Currently in PeleC Fortran source, there are 4 variants that can be
-chosen through the ``ppm_type`` flag:
-
-* ``ppm_type = 0`` uses a piecewise linear interpolation to reconstruct values at face.
-* ``ppm_type = 1`` is the original PPM method presented in Colella and Woodward [JCP 1984].
-* ``ppm_type = 2`` is the "extrema preserving" variant of the PPM method.
-* ``ppm_type = 3`` is a new hybrid PPM/WENO method developed by Motheau and Wakefield [CAMCOS 2020], that replace the interpolation and slope limiting procedures by a WENO reconstruction.
-
-In the remainder of this section, the extrema preserving PPM method, i.e ``ppm_type = 2``, is presented. Note that the implementation
-in PeleC is a recollection of different extension of the PPM method published in Miller and Colella [JCP 2002] and Colella and Sekora [JCP 2008].
-The actual implementation in PeleC is described in the paper `Motheau and Wakefield, Investigation of finite-volume methods to capture shocks and turbulence spectra in compressible flows  [CAMCOS 2020]`, 
-and the following description is taken from that paper. Note that the algorithm is presented here in 1D
-for simplicity, but can be trivially extended to 2D and 3D. 
-
-Note also that the hybrid PPM/WENO method is described in the
-aforementioned paper. This hybrid strategy presents far better results
-in terms of capture of turbulent spectra rather than the other PPM
-methods. When ``ppm_type = 1`` and `use_hybrid_weno = true` is used, the
-WENO reconstruction method can be selected with ``weno_scheme``:
+With ``ppm_type = 1`` and ``use_hybrid_weno = true``, the PPM
+interpolation and slope limiting are replaced by a WENO reconstruction,
+following `Motheau and Wakefield, Investigation of finite-volume methods
+to capture shocks and turbulence spectra in compressible flows [CAMCOS
+2020]`. The WENO scheme is selected with ``weno_scheme``:
 
 * ``weno_scheme = 0`` is the classical 5th order WENO-JS of Jiang and Shu [JCP 1996].
 * ``weno_scheme = 1`` is the 5th order WENO-Z method of Borges et al. [JCP 2008].
 * ``weno_scheme = 2`` is the 7th order WENO-Z.
 * ``weno_scheme = 3`` is the 3rd order WENO-Z.
 
-By default, ``weno_scheme = 1`` is selected and `use_hybrid_weno = false`.
+By default, ``weno_scheme = 1`` is selected and ``use_hybrid_weno = false``.
+
+.. note::
+
+   The description of the PPM algorithm in the rest of this section is
+   taken from the paper of Motheau and Wakefield and was written for the
+   extrema-preserving variant of the Fortran source, which drew on
+   Miller and Colella [JCP 2002] and Colella and Sekora [JCP 2008]. It is
+   given in 1D for simplicity. The primitive system, the flattening and
+   the characteristic tracing apply to ``ppm_type = 1``; the limiting
+   steps may differ in detail from the current implementation, for which
+   ``Source/PPM.H`` is the reference.
 
 
 System of primitive variables

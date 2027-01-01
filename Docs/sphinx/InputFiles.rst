@@ -89,7 +89,7 @@ These parameters, once read, are available in the `PeleC` object for use from c+
     pelec.do_hydro = 1               # enable hyperbolic term
     pelec.do_mol = 1                 # use method of lines (MOL)
     pelec.do_react = 0               # enable chemical reactions
-    pelec.ppm_type = 2               # piecewise parabolic reconstruction type
+    pelec.ppm_type = 0               # Godunov reconstruction, used when do_mol = 0: 0 (PLM) or 1 (PPM)
     pelec.allow_negative_energy = 0  # flag to allow negative internal energy
     pelec.diffuse_temp = 0           # enable thermal diffusion
     pelec.diffuse_vel  = 0           # enable viscous diffusion
