@@ -754,8 +754,19 @@ struct PCHypFillExtDir
     const int /*bcomp*/,
     const int /*orig_comp*/) const
   {
-    // We need the whole state to apply physical BCs
-    AMREX_ALWAYS_ASSERT(dcomp == 0 && numcomp == NVAR);
+    // The external Dirichlet and characteristic fills below work on the
+    // whole state. A fill of some components only (the tagging fill) is
+    // legal where this functor has nothing to do: no face of the domain is
+    // external Dirichlet, so AMReX's own extrapolation and reflection have
+    // already filled the cell.
+    if (dcomp != 0 || numcomp != NVAR) {
+      for (int idir = 0; idir < AMREX_SPACEDIM; ++idir) {
+        AMREX_ALWAYS_ASSERT(
+          (bcr->lo(idir) != amrex::BCType::ext_dir) &&
+          (bcr->hi(idir) != amrex::BCType::ext_dir));
+      }
+      return;
+    }
 
     const int* domlo = geom.Domain().loVect();
     const int* domhi = geom.Domain().hiVect();

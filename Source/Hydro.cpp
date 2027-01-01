@@ -25,25 +25,31 @@ PeleC::construct_hydro_source(
 
     AMREX_ASSERT(S.nGrow() >= numGrow() + nGrowF);
 
-    const int ng = 0;
-    sources_for_hydro.setVal(0.0);
-    for (int src : src_list) {
-      amrex::MultiFab::Saxpy(
-        sources_for_hydro, 0.5, *new_sources[src], 0, 0, NVAR, ng);
-      amrex::MultiFab::Saxpy(
-        sources_for_hydro, 0.5, *old_sources[src], 0, 0, NVAR, ng);
-    }
+    // Without source terms or reactions there is no forcing to assemble,
+    // exchange or convert: the array is not allocated and the primitive
+    // source the reconstruction reads is zero.
+    const bool have_sources = hasHydroSources();
+    if (have_sources) {
+      const int ng = 0;
+      sources_for_hydro.setVal(0.0);
+      for (int src : src_list) {
+        amrex::MultiFab::Saxpy(
+          sources_for_hydro, 0.5, *new_sources[src], 0, 0, NVAR, ng);
+        amrex::MultiFab::Saxpy(
+          sources_for_hydro, 0.5, *old_sources[src], 0, 0, NVAR, ng);
+      }
 
-    // Add I_R terms to advective forcing
-    if (do_react) {
-      amrex::MultiFab::Add(
-        sources_for_hydro, get_new_data(Reactions_Type), 0, FirstSpec,
-        NUM_SPECIES, ng);
-      amrex::MultiFab::Add(
-        sources_for_hydro, get_new_data(Reactions_Type), NUM_SPECIES, Eden, 1,
-        ng);
+      // Add I_R terms to advective forcing
+      if (do_react) {
+        amrex::MultiFab::Add(
+          sources_for_hydro, get_new_data(Reactions_Type), 0, FirstSpec,
+          NUM_SPECIES, ng);
+        amrex::MultiFab::Add(
+          sources_for_hydro, get_new_data(Reactions_Type), NUM_SPECIES, Eden, 1,
+          ng);
+      }
+      sources_for_hydro.FillBoundary(geom.periodicity());
     }
-    sources_for_hydro.FillBoundary(geom.periodicity());
     hydro_source.setVal(0);
 
     const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx =
@@ -128,7 +134,9 @@ PeleC::construct_hydro_source(
         // locally a wall; the C++ Riemann path has no equivalent (see the
         // commented-out bcMask argument in Godunov.H).  Recover the original
         // Fortran with `git show 2d3a6f6^:Source/Src_2d/impose_NSCBC_2d.f90`.
-        {
+        if (!have_sources) {
+          src_q.setVal<amrex::RunOn::Device>(0.0);
+        } else {
           BL_PROFILE("PeleC::srctoprim()");
           const auto& src_in = sources_for_hydro.array(mfi);
           amrex::ParallelFor(
