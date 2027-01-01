@@ -16,7 +16,8 @@ pc_compute_hyp_mol_flux(
   const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> axis_loc,
   amrex::Real omega,
   int axisdir,
-  bool do_rf)
+  bool do_rf,
+  bool overwrite)
 {
   const int bc_test_val = 1;
   const bool using_rotframe = do_rf; // local capture
@@ -29,7 +30,10 @@ pc_compute_hyp_mol_flux(
   for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
     amrex::FArrayBox dq_fab(cbox, QVAR, amrex::The_Async_Arena());
     auto const& dq = dq_fab.array();
-    setV(cbox, QVAR, dq, 0.0);
+    if (mol_iorder == 1) {
+      // mol_slope writes every component otherwise
+      setV(cbox, QVAR, dq, 0.0);
+    }
 
     // dimensional indexing
     const amrex::GpuArray<const int, 3> bdim{
@@ -179,8 +183,14 @@ pc_compute_hyp_mol_flux(
 #endif
         }
         flux_tmp[UTEMP] = 0.0;
-        for (int ivar = 0; ivar < NVAR; ivar++) {
-          flx[dir](iv, ivar) += flux_tmp[ivar] * area[dir](i, j, k);
+        if (overwrite) {
+          for (int ivar = 0; ivar < NVAR; ivar++) {
+            flx[dir](iv, ivar) = flux_tmp[ivar] * area[dir](i, j, k);
+          }
+        } else {
+          for (int ivar = 0; ivar < NVAR; ivar++) {
+            flx[dir](iv, ivar) += flux_tmp[ivar] * area[dir](i, j, k);
+          }
         }
       });
   }

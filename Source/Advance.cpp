@@ -1,7 +1,7 @@
 #include "mechanism.H"
 
-#include "PeleC.H"
 #include "IndexDefines.H"
+#include "PeleC.H"
 
 #ifdef PELE_USE_SPRAY
 #include "SprayParticles.H"
@@ -87,6 +87,13 @@ PeleC::do_mol_advance(
   }
 
   int nGrow_FP_border = numGrow() + nGrowF;
+  // Without EB, diffusion, the flux filter, NSCBC or other sources, every
+  // box takes getMOLSrcTerm's tight path, which reads two ghost cells
+  if (
+    (!eb_in_domain) && (!do_diffuse) && (!use_explicit_filter) &&
+    src_list.empty() && (nscbc_border_pad() == 0)) {
+    nGrow_FP_border = 2;
+  }
 #ifdef PELE_USE_SPRAY
   const int spray_state_ghosts = sprayStateGhosts(amr_ncycle);
   nGrow_FP_border = amrex::max<int>(nGrow_FP_border, spray_state_ghosts);

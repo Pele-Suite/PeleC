@@ -1,7 +1,7 @@
 #include "Diffusion.H"
-#include "prob.H"
 #include "DifftermMC.H"
 #include "Timestep.H"
+#include "prob.H"
 #include <AMReX_Reduce.H>
 
 void
@@ -92,9 +92,7 @@ PeleC::getMOLSrcTerm(
     for (amrex::MFIter mfi(MOLSrcTerm, amrex::TilingIfNotGPU()); mfi.isValid();
          ++mfi) {
       const amrex::Box vbox = mfi.tilebox();
-      int ng = numGrow();
-      const amrex::Box gbox = amrex::grow(vbox, ng);
-      const amrex::Box cbox = amrex::grow(vbox, ng - 1);
+      const int ng = numGrow();
       auto const& MOLSrc = MOLSrcTerm.array(mfi);
 
       amrex::Real wt = amrex::ParallelDescriptor::second();
@@ -111,7 +109,17 @@ PeleC::getMOLSrcTerm(
       // Note on typ: if interior cells (vbox) are all covered, no need to
       // do anything. But otherwise, we need to do EB stuff if there are any
       // cut cells within 1 grow cell (cbox) due to EB redistribute
-      typ = flag_fab.getType(cbox);
+      typ = flag_fab.getType(amrex::grow(vbox, ng - 1));
+
+      // The wide boxes serve the EB redistribution, the flux filter, the
+      // diffusion stencils and a source term with ghost cells. Without any
+      // of them only the hyperbolic fluxes on the faces of vbox are used:
+      // they need slopes one cell out and primitives two cells out.
+      const bool tight_boxes = (typ == amrex::FabType::regular) &&
+                               (!use_explicit_filter) && (!do_diffuse) &&
+                               (MOLSrcTerm.nGrow() == 0);
+      const amrex::Box gbox = amrex::grow(vbox, tight_boxes ? 2 : ng);
+      const amrex::Box cbox = amrex::grow(vbox, tight_boxes ? 1 : ng - 1);
 
       const amrex::Box ebfluxbox = amrex::grow(vbox, 3);
 
@@ -310,12 +318,18 @@ PeleC::getMOLSrcTerm(
       for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
         flux_ec[dir].resize(eboxes[dir], NVAR, amrex::The_Async_Arena());
         flx[dir] = flux_ec[dir].array();
-        setV(eboxes[dir], NVAR, flx[dir], 0);
+        // On the tight path the hyperbolic fluxes overwrite every face
+        // that is read, and so does the divergence below
+        if (!tight_boxes) {
+          setV(eboxes[dir], NVAR, flx[dir], 0);
+        }
       }
 
       amrex::FArrayBox Dfab(cbox, NVAR, amrex::The_Async_Arena());
       auto const& Dterm = Dfab.array();
-      setV(cbox, NVAR, Dterm, 0.0);
+      if (!tight_boxes) {
+        setV(cbox, NVAR, Dterm, 0.0);
+      }
       auto flag_arr = flags.const_array(mfi);
 
       // With every diffuse_* switch off, each component these kernels write
@@ -422,19 +436,22 @@ PeleC::getMOLSrcTerm(
       //      test for diffusion works by diffusing only temperature through
       //      this process.  Ideally, we'd redo that test to diffuse a passive
       //      scalar instead....
-      if ((!diffuse_temp) && (!diffuse_enth)) {
-        for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
-          setC(eboxes[dir], Eden, Eint, flx[dir], 0.0);
+      if (!tight_boxes) {
+        if ((!diffuse_temp) && (!diffuse_enth)) {
+          for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
+            setC(eboxes[dir], Eden, Eint, flx[dir], 0.0);
+          }
         }
-      }
-      if (!diffuse_spec) {
-        for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
-          setC(eboxes[dir], FirstSpec, FirstSpec + NUM_SPECIES, flx[dir], 0.0);
+        if (!diffuse_spec) {
+          for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
+            setC(
+              eboxes[dir], FirstSpec, FirstSpec + NUM_SPECIES, flx[dir], 0.0);
+          }
         }
-      }
-      if (!diffuse_vel) {
-        for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
-          setC(eboxes[dir], Xmom, Xmom + 3, flx[dir], 0.0);
+        if (!diffuse_vel) {
+          for (int dir = 0; dir < AMREX_SPACEDIM; dir++) {
+            setC(eboxes[dir], Xmom, Xmom + 3, flx[dir], 0.0);
+          }
         }
       }
 
@@ -463,7 +480,8 @@ PeleC::getMOLSrcTerm(
           BL_PROFILE("PeleC::pc_hyp_mol_flux()");
           pc_compute_hyp_mol_flux(
             cbox, qar, qauxar, flx, area_arr, mol_iorder, use_laxf_flux,
-            flags.array(mfi), geom, axis_loc, omega, axis, using_rf);
+            flags.array(mfi), geom, axis_loc, omega, axis, using_rf,
+            tight_boxes);
         }
 
         // Filter hydro fluxes
@@ -631,7 +649,7 @@ PeleC::getMOLSrcTerm(
           BL_PROFILE("PeleC::pc_flux_div()");
           const auto vol = volMetric(mfi);
           amrex::ParallelFor(
-            cbox, NVAR,
+            tight_boxes ? vbox : cbox, NVAR,
             [=] AMREX_GPU_DEVICE(int i, int j, int k, int n) noexcept {
               pc_flux_div(
                 i, j, k, n, AMREX_D_DECL(flx[0], flx[1], flx[2]), vol, Dterm);
