@@ -97,7 +97,7 @@ Checks: >-
   readability-redundant-member-init,
   readability-simplify-boolean-expr
 WarningsAsErrors: ''
-HeaderFilterRegex: '/(Source|Exec)/'
-ExcludeHeaderFilterRegex: '/Submodules/(amrex|sundials|AMReX-Hydro)/|/ThirdParty/|/tmp_build_dir/|(^|/)AMReX_buildInfo\.cpp$|/Mechanisms/'
+HeaderFilterRegex: '/(Source|Exec|Mechanisms)/'
+ExcludeHeaderFilterRegex: '/Submodules/(amrex|sundials|AMReX-Hydro)/|/ThirdParty/|/tmp_build_dir/|(^|/)AMReX_buildInfo\.cpp$'
 HeaderFileExtensions: ['', "H", 'h', 'hh', 'hpp', 'hxx']
 FormatStyle: none
